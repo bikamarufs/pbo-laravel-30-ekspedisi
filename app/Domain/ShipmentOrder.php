@@ -2,13 +2,14 @@
 
 namespace App\Domain;
 
+use App\Exceptions\InvalidShipmentStatusException;
 use App\Interfaces\BillableInterface;
 use App\Interfaces\TrackableInterface;
 use App\Traits\LogsActivity;
 use InvalidArgumentException;
 
 /**
- * Materi 4, 5, 9, & 10 PBO: Constructor, Destructor, Encapsulation, Interfaces, & Trait.
+ * Materi 4, 5, 9, 10, & 11 PBO: Integrasi Custom Exception Handling di ShipmentOrder.
  */
 class ShipmentOrder implements TrackableInterface, BillableInterface
 {
@@ -125,12 +126,31 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
         return $this->currentStatus;
     }
 
+    /**
+     * @throws InvalidShipmentStatusException
+     */
     public function setCurrentStatus(string $currentStatus): void
     {
         if (!in_array($currentStatus, self::STATUS_FLOW, true)) {
-            throw new InvalidArgumentException("Status pengiriman tidak dikenali: {$currentStatus}");
+            throw InvalidShipmentStatusException::unknownStatus($currentStatus);
         }
         $this->currentStatus = $currentStatus;
+    }
+
+    /**
+     * @throws InvalidShipmentStatusException
+     */
+    public function transitionTo(string $nextStatus): void
+    {
+        if (!in_array($nextStatus, self::STATUS_FLOW, true)) {
+            throw InvalidShipmentStatusException::unknownStatus($nextStatus);
+        }
+
+        if (!$this->canTransitionTo($nextStatus)) {
+            throw InvalidShipmentStatusException::invalidTransition($this->currentStatus, $nextStatus);
+        }
+
+        $this->currentStatus = $nextStatus;
     }
 
     public function addPackage(PackageItem $package): void
@@ -191,10 +211,13 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
         return $this->distanceKm;
     }
 
+    /**
+     * @throws InvalidShipmentStatusException
+     */
     public function recordCheckpoint(string $location, string $status, string $notes = '', ?string $scannedAt = null): void
     {
+        $this->transitionTo($status);
         $this->currentLocation = trim($location) ?: $this->currentLocation;
-        $this->setCurrentStatus($status);
         $this->timeline[] = [
             'location' => $this->currentLocation,
             'status' => $status,

@@ -2,6 +2,7 @@
 
 namespace App\Domain;
 
+use App\Exceptions\InvalidShipmentStatusException;
 use InvalidArgumentException;
 
 /**
@@ -61,10 +62,13 @@ class PackageItem
         return $this->weightKg;
     }
 
+    /**
+     * @throws InvalidShipmentStatusException
+     */
     public function setWeightKg(float $weightKg): void
     {
         if ($weightKg <= 0) {
-            throw new InvalidArgumentException('Berat paket harus lebih besar dari 0 kg.');
+            throw InvalidShipmentStatusException::invalidWeight($weightKg);
         }
         $this->weightKg = round($weightKg, 2);
     }
