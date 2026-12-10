@@ -3,27 +3,37 @@
 namespace App\Domain;
 
 use DateTimeImmutable;
+use InvalidArgumentException;
 
 /**
- * Materi 1-3 PBO: Class, Object, Property & Method.
- * Smart SLA & Delay Risk Detector untuk mendeteksi keterlambatan pengiriman.
+ * Materi 4-5 PBO: Constructor & Encapsulation untuk Smart SLA & Delay Risk Detector.
  */
 class SlaMonitor
 {
-    public array $slaLimits = [
-        'express' => 2,
-        'reguler' => 5,
-        'kargo' => 10,
-    ];
+    /** @var array<string, int> */
+    protected array $slaLimits;
+
+    public function __construct(array $customLimits = [])
+    {
+        $defaults = [
+            'express' => 2,
+            'reguler' => 5,
+            'kargo' => 10,
+        ];
+
+        $this->slaLimits = array_merge($defaults, $customLimits);
+    }
 
     public function getMaxSlaDays(string $serviceType): int
     {
-        return $this->slaLimits[strtolower($serviceType)] ?? 5;
+        $key = strtolower(trim($serviceType));
+        if (!isset($this->slaLimits[$key])) {
+            throw new InvalidArgumentException("Layanan SLA tidak dikenal: {$serviceType}");
+        }
+        return $this->slaLimits[$key];
     }
 
     /**
-     * Mengevaluasi risiko keterlambatan berdasarkan waktu kirim dan status terkini.
-     *
      * @return array{is_delayed: bool, risk_level: string, elapsed_days: int, max_days: int, message: string}
      */
     public function evaluateRisk(

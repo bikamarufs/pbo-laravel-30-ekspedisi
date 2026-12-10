@@ -2,13 +2,33 @@
 
 namespace App\Domain;
 
+use InvalidArgumentException;
+
 /**
- * Materi 1-3 PBO: Class, Object, Property & Method.
- * Bertanggung jawab menghasilkan nomor resi (waybill) pengiriman.
+ * Materi 4-5 PBO: Constructor & Encapsulation untuk generator nomor resi.
  */
 class WaybillGenerator
 {
-    public string $prefix = 'TRK';
+    private string $prefix;
+
+    public function __construct(string $prefix = 'TRK')
+    {
+        $this->setPrefix($prefix);
+    }
+
+    public function getPrefix(): string
+    {
+        return $this->prefix;
+    }
+
+    public function setPrefix(string $prefix): void
+    {
+        $clean = strtoupper(trim($prefix));
+        if ($clean === '' || strlen($clean) > 6) {
+            throw new InvalidArgumentException('Prefix resi harus antara 1 sampai 6 karakter.');
+        }
+        $this->prefix = $clean;
+    }
 
     public function generate(?string $date = null, ?string $suffix = null): string
     {
