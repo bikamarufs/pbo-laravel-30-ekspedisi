@@ -2,12 +2,14 @@
 
 namespace App\Domain;
 
+use App\Interfaces\BillableInterface;
+use App\Interfaces\TrackableInterface;
 use InvalidArgumentException;
 
 /**
- * Materi 4-5 PBO: Constructor, Destructor, & Encapsulation pada ShipmentOrder.
+ * Materi 4, 5, & 9 PBO: Constructor, Destructor, Encapsulation, & Interfaces.
  */
-class ShipmentOrder
+class ShipmentOrder implements TrackableInterface, BillableInterface
 {
     public const STATUS_FLOW = [
         'Pending',
@@ -23,9 +25,14 @@ class ShipmentOrder
     private string $destinationCity;
     private string $serviceType;
     private string $currentStatus;
+    private float $distanceKm = 100.0;
+    private string $currentLocation;
 
     /** @var PackageItem[] */
     protected array $packages = [];
+
+    /** @var array<int, array<string, mixed>> */
+    protected array $timeline = [];
 
     /** @var array<int, string> */
     private static array $destructAuditTrail = [];
@@ -42,6 +49,7 @@ class ShipmentOrder
         $this->setDestinationCity($destinationCity);
         $this->setServiceType($serviceType);
         $this->setCurrentStatus($currentStatus);
+        $this->currentLocation = $this->originCity;
     }
 
     public function __destruct()
@@ -166,6 +174,59 @@ class ShipmentOrder
         }
 
         return true;
+    }
+
+    public function setDistanceKm(float $distanceKm): void
+    {
+        if ($distanceKm < 0) {
+            throw new InvalidArgumentException('Jarak tempuh tidak boleh negatif.');
+        }
+        $this->distanceKm = $distanceKm;
+    }
+
+    public function getDistanceKm(): float
+    {
+        return $this->distanceKm;
+    }
+
+    public function recordCheckpoint(string $location, string $status, string $notes = '', ?string $scannedAt = null): void
+    {
+        $this->currentLocation = trim($location) ?: $this->currentLocation;
+        $this->setCurrentStatus($status);
+        $this->timeline[] = [
+            'location' => $this->currentLocation,
+            'status' => $status,
+            'notes' => $notes,
+            'scanned_at' => $scannedAt ?? date('Y-m-d H:i:s'),
+        ];
+    }
+
+    public function generateTrackingNumber(): string
+    {
+        return $this->trackingNumber;
+    }
+
+    public function getCurrentLocation(): string
+    {
+        return $this->currentLocation;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getTrackingTimeline(): array
+    {
+        return $this->timeline;
+    }
+
+    public function calculateTotalBill(): float
+    {
+        $weight = max(1.0, $this->getTotalChargeableWeight());
+        $service = ShippingService::forType($this->serviceType);
+        $baseShipping = $service->calculateCost($weight, $this->distanceKm);
+        $surcharge = array_sum(array_map(fn (PackageItem $item) => $item->getFragileSurcharge(), $this->packages));
+
+        return round($baseShipping + $surcharge, 2);
     }
 
     /**

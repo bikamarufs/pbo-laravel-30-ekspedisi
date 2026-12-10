@@ -2,16 +2,20 @@
 
 namespace App\Domain;
 
+use App\Interfaces\BillableInterface;
 use InvalidArgumentException;
 
 /**
- * Materi 4-5 PBO: Constructor, Destructor, & Encapsulation pada kalkulator tarif.
+ * Materi 4, 5, & 9 PBO: Constructor, Destructor, Encapsulation, & BillableInterface.
  */
-class ShippingRateCalculator
+class ShippingRateCalculator implements BillableInterface
 {
     private float $baseRate;
     private float $ratePerKg;
     private float $ratePerKm;
+    private float $lastWeight = 1.0;
+    private float $lastDistance = 10.0;
+    private string $lastServiceType = 'reguler';
 
     /** @var array<int, string> */
     private static array $auditLogs = [];
@@ -83,6 +87,10 @@ class ShippingRateCalculator
             throw new InvalidArgumentException('Jarak tempuh tidak boleh negatif.');
         }
 
+        $this->lastWeight = $chargeableWeight;
+        $this->lastDistance = $distanceKm;
+        $this->lastServiceType = $serviceType;
+
         $multiplier = match (strtolower($serviceType)) {
             'express' => 1.8,
             'kargo' => 0.85,
@@ -91,6 +99,11 @@ class ShippingRateCalculator
 
         $raw = ($this->baseRate + ($chargeableWeight * $this->ratePerKg) + ($distanceKm * $this->ratePerKm)) * $multiplier;
         return round($raw, 2);
+    }
+
+    public function calculateTotalBill(): float
+    {
+        return $this->calculate($this->lastWeight, $this->lastDistance, $this->lastServiceType);
     }
 
     /**
