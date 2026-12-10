@@ -10,6 +10,8 @@ use InvalidArgumentException;
  */
 class ShippingRateCalculator implements BillableInterface
 {
+    public static float $taxRate = 0.11;
+
     private float $baseRate;
     private float $ratePerKg;
     private float $ratePerKm;
@@ -101,9 +103,15 @@ class ShippingRateCalculator implements BillableInterface
         return round($raw, 2);
     }
 
+    public static function calculateTax(float $amount): float
+    {
+        return round($amount * self::$taxRate, 2);
+    }
+
     public function calculateTotalBill(): float
     {
-        return $this->calculate($this->lastWeight, $this->lastDistance, $this->lastServiceType);
+        $subtotal = $this->calculate($this->lastWeight, $this->lastDistance, $this->lastServiceType);
+        return round($subtotal + self::calculateTax($subtotal), 2);
     }
 
     /**

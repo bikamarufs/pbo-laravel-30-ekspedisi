@@ -4,13 +4,15 @@ namespace App\Domain;
 
 use App\Interfaces\BillableInterface;
 use App\Interfaces\TrackableInterface;
+use App\Traits\LogsActivity;
 use InvalidArgumentException;
 
 /**
- * Materi 4, 5, & 9 PBO: Constructor, Destructor, Encapsulation, & Interfaces.
+ * Materi 4, 5, 9, & 10 PBO: Constructor, Destructor, Encapsulation, Interfaces, & Trait.
  */
 class ShipmentOrder implements TrackableInterface, BillableInterface
 {
+    use LogsActivity;
     public const STATUS_FLOW = [
         'Pending',
         'Picked Up',
@@ -199,6 +201,7 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
             'notes' => $notes,
             'scanned_at' => $scannedAt ?? date('Y-m-d H:i:s'),
         ];
+        $this->logDomainActivity('CHECKPOINT', "{$this->trackingNumber} -> {$status} @ {$this->currentLocation}");
     }
 
     public function generateTrackingNumber(): string
