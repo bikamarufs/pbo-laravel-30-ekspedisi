@@ -5,15 +5,21 @@ namespace App\Domain;
 use App\Exceptions\InvalidShipmentStatusException;
 use App\Interfaces\BillableInterface;
 use App\Interfaces\TrackableInterface;
+use App\Traits\GeneratesResiCode;
 use App\Traits\LogsActivity;
 use InvalidArgumentException;
 
 /**
- * Materi 4, 5, 9, 10, & 11 PBO: Integrasi Custom Exception Handling di ShipmentOrder.
+ * Materi 1–11 PBO:
+ * Abstract parent class Shipment yang mengimplementasikan TrackableInterface & BillableInterface,
+ * menggunakan Trait GeneratesResiCode & LogsActivity, Encapsulation, Constructor/Destructor,
+ * serta Custom Exception Handling.
  */
-class ShipmentOrder implements TrackableInterface, BillableInterface
+abstract class Shipment implements TrackableInterface, BillableInterface
 {
+    use GeneratesResiCode;
     use LogsActivity;
+
     public const STATUS_FLOW = [
         'Pending',
         'Picked Up',
@@ -26,10 +32,13 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
     private string $trackingNumber;
     private string $originCity;
     private string $destinationCity;
-    private string $serviceType;
     private string $currentStatus;
     private float $distanceKm = 100.0;
     private string $currentLocation;
+
+    protected float $baseFee;
+    protected float $ratePerKg;
+    protected float $ratePerKm;
 
     /** @var PackageItem[] */
     protected array $packages = [];
@@ -41,16 +50,25 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
     private static array $destructAuditTrail = [];
 
     public function __construct(
-        string $trackingNumber,
-        string $originCity,
-        string $destinationCity,
-        string $serviceType = 'reguler',
+        float $baseFee = 8000.0,
+        float $ratePerKg = 5000.0,
+        float $ratePerKm = 50.0,
+        string $trackingNumber = '',
+        string $originCity = 'Pringsewu',
+        string $destinationCity = 'Jakarta',
         string $currentStatus = 'Pending'
     ) {
-        $this->setTrackingNumber($trackingNumber);
+        $this->baseFee = $baseFee;
+        $this->ratePerKg = $ratePerKg;
+        $this->ratePerKm = $ratePerKm;
+
+        $resolvedResi = trim($trackingNumber) !== ''
+            ? $trackingNumber
+            : $this->buildUniqueResiCode('TRK');
+
+        $this->setTrackingNumber($resolvedResi);
         $this->setOriginCity($originCity);
         $this->setDestinationCity($destinationCity);
-        $this->setServiceType($serviceType);
         $this->setCurrentStatus($currentStatus);
         $this->currentLocation = $this->originCity;
     }
@@ -58,12 +76,26 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
     public function __destruct()
     {
         self::$destructAuditTrail[] = sprintf(
-            '[%s] ShipmentOrder %s closed with status %s',
+            '[%s] %s (%s) finalized with status %s',
             date('Y-m-d H:i:s'),
+            static::class,
             $this->trackingNumber,
             $this->currentStatus
         );
     }
+
+    /**
+     * Method abstrak (Materi 7–8 Polymorphism & Abstraction) yang wajib di-override child class.
+     */
+    abstract public function calculateCost(float $weight, float $distance): float;
+
+    abstract public function getEstimatedDays(): int;
+
+    abstract public function getMaxSlaDays(): int;
+
+    abstract public function getServiceLabel(): string;
+
+    abstract public function getServiceCode(): string;
 
     public function getTrackingNumber(): string
     {
@@ -109,16 +141,7 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
 
     public function getServiceType(): string
     {
-        return $this->serviceType;
-    }
-
-    public function setServiceType(string $serviceType): void
-    {
-        $normalized = strtolower(trim($serviceType));
-        if (!in_array($normalized, ['reguler', 'express', 'kargo'], true)) {
-            throw new InvalidArgumentException("Jenis layanan tidak valid: {$serviceType}");
-        }
-        $this->serviceType = $normalized;
+        return $this->getServiceLabel();
     }
 
     public function getCurrentStatus(): string
@@ -137,20 +160,17 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
         $this->currentStatus = $currentStatus;
     }
 
-    /**
-     * @throws InvalidShipmentStatusException
-     */
-    public function transitionTo(string $nextStatus): void
+    public function setDistanceKm(float $distanceKm): void
     {
-        if (!in_array($nextStatus, self::STATUS_FLOW, true)) {
-            throw InvalidShipmentStatusException::unknownStatus($nextStatus);
+        if ($distanceKm < 0) {
+            throw new InvalidArgumentException('Jarak tempuh tidak boleh negatif.');
         }
+        $this->distanceKm = $distanceKm;
+    }
 
-        if (!$this->canTransitionTo($nextStatus)) {
-            throw InvalidShipmentStatusException::invalidTransition($this->currentStatus, $nextStatus);
-        }
-
-        $this->currentStatus = $nextStatus;
+    public function getDistanceKm(): float
+    {
+        return $this->distanceKm;
     }
 
     public function addPackage(PackageItem $package): void
@@ -198,17 +218,20 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
         return true;
     }
 
-    public function setDistanceKm(float $distanceKm): void
+    /**
+     * @throws InvalidShipmentStatusException
+     */
+    public function transitionTo(string $nextStatus): void
     {
-        if ($distanceKm < 0) {
-            throw new InvalidArgumentException('Jarak tempuh tidak boleh negatif.');
+        if (!in_array($nextStatus, self::STATUS_FLOW, true)) {
+            throw InvalidShipmentStatusException::unknownStatus($nextStatus);
         }
-        $this->distanceKm = $distanceKm;
-    }
 
-    public function getDistanceKm(): float
-    {
-        return $this->distanceKm;
+        if (!$this->canTransitionTo($nextStatus)) {
+            throw InvalidShipmentStatusException::invalidTransition($this->currentStatus, $nextStatus);
+        }
+
+        $this->currentStatus = $nextStatus;
     }
 
     /**
@@ -248,11 +271,38 @@ class ShipmentOrder implements TrackableInterface, BillableInterface
     public function calculateTotalBill(): float
     {
         $weight = max(1.0, $this->getTotalChargeableWeight());
-        $service = ShippingService::forType($this->serviceType);
-        $baseShipping = $service->calculateCost($weight, $this->distanceKm);
+        $baseShipping = $this->calculateCost($weight, $this->distanceKm);
         $surcharge = array_sum(array_map(fn (PackageItem $item) => $item->getFragileSurcharge(), $this->packages));
 
         return round($baseShipping + $surcharge, 2);
+    }
+
+    protected function validateCostInputs(float $weight, float $distance): void
+    {
+        if ($weight <= 0) {
+            throw InvalidShipmentStatusException::invalidWeight($weight);
+        }
+        if ($distance < 0) {
+            throw new InvalidArgumentException('Jarak pengiriman tidak boleh negatif.');
+        }
+    }
+
+    /**
+     * Factory polymorphic untuk membuat instance layanan spesifik.
+     */
+    public static function forType(
+        string $serviceType,
+        string $trackingNumber = '',
+        string $originCity = 'Pringsewu',
+        string $destinationCity = 'Jakarta',
+        string $currentStatus = 'Pending'
+    ): self {
+        return match (strtolower(trim($serviceType))) {
+            'express' => new ExpressShipment($trackingNumber, $originCity, $destinationCity, $currentStatus),
+            'kargo' => new CargoShipment($trackingNumber, $originCity, $destinationCity, $currentStatus),
+            'reguler' => new RegularShipment($trackingNumber, $originCity, $destinationCity, $currentStatus),
+            default => throw new InvalidArgumentException("Jenis layanan pengiriman tidak tersedia: {$serviceType}"),
+        };
     }
 
     /**

@@ -2,23 +2,26 @@
 
 namespace App\Services;
 
+use App\Domain\CargoShipment;
+use App\Domain\ExpressShipment;
 use App\Domain\FinalInvoiceReceipt;
 use App\Domain\PackageItem;
-use App\Domain\ShipmentOrder;
-use App\Domain\ShippingService;
+use App\Domain\RegularShipment;
+use App\Domain\Shipment;
 use App\Domain\SlaMonitor;
 use App\Domain\WaybillGenerator;
 use App\Exceptions\InvalidShipmentStatusException;
 use App\Models\Courier;
 use App\Models\Package;
-use App\Models\Shipment;
+use App\Models\Shipment as ShipmentModel;
 use App\Models\TrackingLog;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Materi 13 PBO: Service Layer.
- * Mengorkestrasi objek Domain PBO dan persistence model Eloquent agar Controller tetap ramping.
+ * Mengorkestrasi objek Domain PBO (Shipment, RegularShipment, ExpressShipment, CargoShipment)
+ * dan persistence Model Eloquent (ShipmentModel) secara bersih.
  */
 class ShipmentTrackingService
 {
@@ -59,12 +62,13 @@ class ShipmentTrackingService
         $chargeable = $package->getChargeableWeight();
         $fragileSurcharge = $package->getFragileSurcharge();
 
-        $service = ShippingService::forType($serviceType);
-        $baseShippingCost = $service->calculateCost($chargeable, $distanceKm);
+        $domainShipment = Shipment::forType($serviceType);
+        $baseShippingCost = $domainShipment->calculateCost($chargeable, $distanceKm);
         $totalCost = round($baseShippingCost + $fragileSurcharge, 2);
 
         return [
-            'service_type' => $service->getServiceLabel(),
+            'service_type' => $domainShipment->getServiceLabel(),
+            'service_code' => $domainShipment->getServiceCode(),
             'actual_weight_kg' => $package->getWeightKg(),
             'volumetric_weight_kg' => $volumetric,
             'chargeable_weight_kg' => $chargeable,
@@ -73,8 +77,84 @@ class ShipmentTrackingService
             'base_shipping_cost' => $baseShippingCost,
             'fragile_surcharge' => $fragileSurcharge,
             'total_cost' => $totalCost,
-            'estimated_days' => $service->getEstimatedDays(),
-            'max_sla_days' => $this->slaMonitor->getMaxSlaDays($service->getServiceLabel()),
+            'estimated_days' => $domainShipment->getEstimatedDays(),
+            'max_sla_days' => $this->slaMonitor->getMaxSlaDays($domainShipment->getServiceLabel()),
+        ];
+    }
+
+    /**
+     * Membandingkan seluruh layanan (RegularShipment, ExpressShipment, CargoShipment) secara polymorphic
+     * untuk fitur Tab 2 Cek Estimasi Ongkir (ala JNE / J&T).
+     *
+     * @throws InvalidShipmentStatusException
+     * @return array<string, mixed>
+     */
+    public function compareAllServiceRates(
+        float $weightKg,
+        float $lengthCm,
+        float $widthCm,
+        float $heightCm,
+        float $distanceKm,
+        string $originCity = 'Pringsewu',
+        string $destinationCity = 'Jakarta',
+        bool $isFragile = false,
+        float $declaredValue = 0.0
+    ): array {
+        $package = new PackageItem(
+            itemName: 'Simulasi Cek Tarif',
+            category: 'Umum',
+            weightKg: $weightKg,
+            lengthCm: $lengthCm,
+            widthCm: $widthCm,
+            heightCm: $heightCm,
+            isFragile: $isFragile,
+            declaredValue: $declaredValue
+        );
+
+        $volumetric = $package->calculateVolumetricWeight();
+        $chargeable = $package->getChargeableWeight();
+        $fragileSurcharge = $package->getFragileSurcharge();
+
+        /** @var Shipment[] $services */
+        $services = [
+            new RegularShipment('', $originCity, $destinationCity),
+            new ExpressShipment('', $originCity, $destinationCity),
+            new CargoShipment('', $originCity, $destinationCity),
+        ];
+
+        $comparisons = [];
+        foreach ($services as $service) {
+            $baseCost = $service->calculateCost($chargeable, $distanceKm);
+            $comparisons[] = [
+                'service_type' => $service->getServiceLabel(),
+                'service_code' => $service->getServiceCode(),
+                'title' => match ($service->getServiceLabel()) {
+                    'express' => 'SwiftTrack Express (Prioritas)',
+                    'kargo' => 'SwiftTrack Cargo (Koli Besar)',
+                    default => 'SwiftTrack Reguler (Ekonomis)',
+                },
+                'base_shipping_cost' => $baseCost,
+                'fragile_surcharge' => $fragileSurcharge,
+                'total_cost' => round($baseCost + $fragileSurcharge, 2),
+                'estimated_days' => $service->getEstimatedDays(),
+                'max_sla_days' => $service->getMaxSlaDays(),
+                'sla_label' => match ($service->getServiceLabel()) {
+                    'express' => '1–2 Hari Kerja',
+                    'kargo' => '5–10 Hari Kerja (Min. 10 kg)',
+                    default => '3–5 Hari Kerja',
+                },
+            ];
+        }
+
+        return [
+            'origin_city' => $originCity,
+            'destination_city' => $destinationCity,
+            'distance_km' => $distanceKm,
+            'actual_weight_kg' => $package->getWeightKg(),
+            'volumetric_weight_kg' => $volumetric,
+            'chargeable_weight_kg' => $chargeable,
+            'used_volumetric' => $volumetric > $package->getWeightKg(),
+            'services' => $comparisons,
         ];
     }
 
@@ -85,21 +165,21 @@ class ShipmentTrackingService
      * @param array<int, array<string, mixed>> $packagesData
      * @throws InvalidShipmentStatusException
      */
-    public function createShipment(User $sender, array $shipmentData, array $packagesData): Shipment
+    public function createShipment(User $sender, array $shipmentData, array $packagesData): ShipmentModel
     {
         if (empty($packagesData)) {
             throw new InvalidShipmentStatusException('Minimal harus ada 1 paket barang dalam pengiriman.');
         }
 
         $trackingNumber = $this->generateUniqueTrackingNumber();
-        $order = new ShipmentOrder(
+        $domainShipment = Shipment::forType(
+            serviceType: (string) $shipmentData['service_type'],
             trackingNumber: $trackingNumber,
             originCity: (string) $shipmentData['origin_city'],
             destinationCity: (string) $shipmentData['destination_city'],
-            serviceType: (string) $shipmentData['service_type'],
             currentStatus: 'Pending'
         );
-        $order->setDistanceKm((float) ($shipmentData['distance_km'] ?? 100));
+        $domainShipment->setDistanceKm((float) ($shipmentData['distance_km'] ?? 100));
 
         foreach ($packagesData as $pkgInput) {
             $item = new PackageItem(
@@ -112,37 +192,36 @@ class ShipmentTrackingService
                 isFragile: (bool) ($pkgInput['is_fragile'] ?? false),
                 declaredValue: (float) ($pkgInput['declared_value'] ?? 0)
             );
-            $order->addPackage($item);
+            $domainShipment->addPackage($item);
         }
 
-        $shippingService = ShippingService::forType($order->getServiceType());
-        $totalCost = $order->calculateTotalBill();
+        $totalCost = $domainShipment->calculateTotalBill();
 
-        return DB::transaction(function () use ($sender, $shipmentData, $order, $shippingService, $totalCost): Shipment {
+        return DB::transaction(function () use ($sender, $shipmentData, $domainShipment, $totalCost): ShipmentModel {
             $courierId = !empty($shipmentData['courier_id']) ? (int) $shipmentData['courier_id'] : null;
 
-            $shipment = Shipment::create([
-                'tracking_number' => $order->getTrackingNumber(),
+            $shipment = ShipmentModel::create([
+                'tracking_number' => $domainShipment->getTrackingNumber(),
                 'sender_id' => $sender->id,
                 'courier_id' => $courierId,
                 'receiver_name' => $shipmentData['receiver_name'],
                 'receiver_phone' => $shipmentData['receiver_phone'],
                 'receiver_address' => $shipmentData['receiver_address'],
-                'origin_city' => $order->getOriginCity(),
-                'destination_city' => $order->getDestinationCity(),
-                'service_type' => $order->getServiceType(),
-                'total_weight' => $order->getTotalActualWeight(),
-                'volumetric_weight' => $order->getTotalVolumetricWeight(),
-                'chargeable_weight' => $order->getTotalChargeableWeight(),
-                'distance_km' => $order->getDistanceKm(),
+                'origin_city' => $domainShipment->getOriginCity(),
+                'destination_city' => $domainShipment->getDestinationCity(),
+                'service_type' => $domainShipment->getServiceType(),
+                'total_weight' => $domainShipment->getTotalActualWeight(),
+                'volumetric_weight' => $domainShipment->getTotalVolumetricWeight(),
+                'chargeable_weight' => $domainShipment->getTotalChargeableWeight(),
+                'distance_km' => $domainShipment->getDistanceKm(),
                 'shipping_cost' => $totalCost,
-                'estimated_days' => $shippingService->getEstimatedDays(),
+                'estimated_days' => $domainShipment->getEstimatedDays(),
                 'current_status' => 'Pending',
                 'shipped_at' => null,
                 'delivered_at' => null,
             ]);
 
-            foreach ($order->getPackages() as $item) {
+            foreach ($domainShipment->getPackages() as $item) {
                 Package::create([
                     'shipment_id' => $shipment->id,
                     'item_name' => $item->getItemName(),
@@ -159,7 +238,7 @@ class ShipmentTrackingService
             TrackingLog::create([
                 'shipment_id' => $shipment->id,
                 'courier_id' => $courierId,
-                'location' => $order->getOriginCity(),
+                'location' => $domainShipment->getOriginCity(),
                 'status' => 'Pending',
                 'notes' => 'Pesanan pengiriman dibuat dan resi diterbitkan.',
                 'scanned_at' => now(),
@@ -172,12 +251,12 @@ class ShipmentTrackingService
     /**
      * Menghitung ulang berat aktual, volumetrik, dan ongkos kirim setelah perubahan daftar paket.
      */
-    public function recalculateShipmentTotals(Shipment $shipment): Shipment
+    public function recalculateShipmentTotals(ShipmentModel $shipment): ShipmentModel
     {
         $shipment->load('packages');
-        $order = $shipment->toDomainObject();
+        $domainShipment = $shipment->toDomainObject();
 
-        if (count($order->getPackages()) === 0) {
+        if (count($domainShipment->getPackages()) === 0) {
             $shipment->update([
                 'total_weight' => 0,
                 'volumetric_weight' => 0,
@@ -187,13 +266,12 @@ class ShipmentTrackingService
             return $shipment->fresh();
         }
 
-        $service = ShippingService::forType($order->getServiceType());
         $shipment->update([
-            'total_weight' => $order->getTotalActualWeight(),
-            'volumetric_weight' => $order->getTotalVolumetricWeight(),
-            'chargeable_weight' => $order->getTotalChargeableWeight(),
-            'shipping_cost' => $order->calculateTotalBill(),
-            'estimated_days' => $service->getEstimatedDays(),
+            'total_weight' => $domainShipment->getTotalActualWeight(),
+            'volumetric_weight' => $domainShipment->getTotalVolumetricWeight(),
+            'chargeable_weight' => $domainShipment->getTotalChargeableWeight(),
+            'shipping_cost' => $domainShipment->calculateTotalBill(),
+            'estimated_days' => $domainShipment->getEstimatedDays(),
         ]);
 
         return $shipment->fresh();
@@ -205,17 +283,17 @@ class ShipmentTrackingService
      * @throws InvalidShipmentStatusException
      */
     public function updateShipmentStatus(
-        Shipment $shipment,
+        ShipmentModel $shipment,
         string $nextStatus,
         string $location,
         ?string $notes = null,
         ?int $courierId = null
     ): TrackingLog {
         $shipment->load('packages');
-        $order = $shipment->toDomainObject();
+        $domainShipment = $shipment->toDomainObject();
 
         // Akan melempar InvalidShipmentStatusException jika ilegal (misal Delivered -> Pending)
-        $order->recordCheckpoint($location, $nextStatus, $notes ?? '');
+        $domainShipment->recordCheckpoint($location, $nextStatus, $notes ?? '');
 
         return DB::transaction(function () use ($shipment, $nextStatus, $location, $notes, $courierId): TrackingLog {
             $updates = [
@@ -263,11 +341,11 @@ class ShipmentTrackingService
      *
      * @return array<string, mixed>
      */
-    public function generateFinalInvoice(Shipment $shipment): array
+    public function generateFinalInvoice(ShipmentModel $shipment): array
     {
         $shipment->load('packages');
-        $order = $shipment->toDomainObject();
-        $receipt = new FinalInvoiceReceipt($order);
+        $domainShipment = $shipment->toDomainObject();
+        $receipt = new FinalInvoiceReceipt($domainShipment);
 
         return $receipt->toReceiptArray();
     }
@@ -284,7 +362,7 @@ class ShipmentTrackingService
             return null;
         }
 
-        $shipment = Shipment::with([
+        $shipment = ShipmentModel::with([
             'sender',
             'courier',
             'packages',
@@ -318,7 +396,7 @@ class ShipmentTrackingService
      */
     public function getDashboardAnalytics(?User $user = null): array
     {
-        $query = Shipment::query()->with(['courier', 'sender']);
+        $query = ShipmentModel::query()->with(['courier', 'sender']);
         if ($user && !$user->isAdmin()) {
             $query->where('sender_id', $user->id);
         }
@@ -326,12 +404,12 @@ class ShipmentTrackingService
         $shipments = $query->latest()->get();
 
         $statusCounts = [];
-        foreach (ShipmentOrder::STATUS_FLOW as $status) {
+        foreach (Shipment::STATUS_FLOW as $status) {
             $statusCounts[$status] = $shipments->where('current_status', $status)->count();
         }
 
-        $delayedShipments = $shipments->filter(fn (Shipment $s) => $s->sla_risk['is_delayed'])->values();
-        $warningShipments = $shipments->filter(fn (Shipment $s) => $s->sla_risk['risk_level'] === 'warning')->values();
+        $delayedShipments = $shipments->filter(fn (ShipmentModel $s) => $s->sla_risk['is_delayed'])->values();
+        $warningShipments = $shipments->filter(fn (ShipmentModel $s) => $s->sla_risk['risk_level'] === 'warning')->values();
 
         return [
             'total_shipments' => $shipments->count(),
@@ -352,7 +430,7 @@ class ShipmentTrackingService
     {
         do {
             $candidate = $this->waybillGenerator->generate();
-        } while (Shipment::where('tracking_number', $candidate)->exists());
+        } while (ShipmentModel::where('tracking_number', $candidate)->exists());
 
         return $candidate;
     }

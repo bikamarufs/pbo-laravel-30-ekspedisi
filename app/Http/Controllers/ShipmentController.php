@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Domain\ShipmentOrder;
+use App\Domain\Shipment as DomainShipment;
 use App\Exceptions\InvalidShipmentStatusException;
 use App\Models\Courier;
-use App\Models\Shipment;
+use App\Models\Shipment as ShipmentModel;
 use App\Services\ShipmentTrackingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,7 +22,7 @@ class ShipmentController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        $query = Shipment::with(['sender', 'courier', 'packages']);
+        $query = ShipmentModel::with(['sender', 'courier', 'packages']);
 
         if (!$user->isAdmin()) {
             $query->where('sender_id', $user->id);
@@ -50,7 +50,7 @@ class ShipmentController extends Controller
         }
 
         $shipments = $query->latest()->paginate(10)->withQueryString();
-        $statuses = ShipmentOrder::STATUS_FLOW;
+        $statuses = DomainShipment::STATUS_FLOW;
 
         return view('shipments.index', compact('shipments', 'statuses'));
     }
@@ -98,25 +98,25 @@ class ShipmentController extends Controller
         }
     }
 
-    public function show(Request $request, Shipment $shipment): View
+    public function show(Request $request, ShipmentModel $shipment): View
     {
         $this->authorizeAccess($request, $shipment);
 
         $shipment->load(['sender', 'courier', 'packages', 'trackingLogs.courier', 'incidents']);
         $couriers = Courier::orderBy('name')->get();
-        $statuses = ShipmentOrder::STATUS_FLOW;
+        $statuses = DomainShipment::STATUS_FLOW;
 
         return view('shipments.show', compact('shipment', 'couriers', 'statuses'));
     }
 
-    public function edit(Request $request, Shipment $shipment): View
+    public function edit(Request $request, ShipmentModel $shipment): View
     {
         $this->authorizeAdmin($request);
         $couriers = Courier::orderBy('name')->get();
         return view('shipments.edit', compact('shipment', 'couriers'));
     }
 
-    public function update(Request $request, Shipment $shipment): RedirectResponse
+    public function update(Request $request, ShipmentModel $shipment): RedirectResponse
     {
         $this->authorizeAdmin($request);
 
@@ -139,7 +139,7 @@ class ShipmentController extends Controller
             ->with('success', 'Data pengiriman dan kalkulasi ongkir berhasil diperbarui.');
     }
 
-    public function updateStatus(Request $request, Shipment $shipment): RedirectResponse
+    public function updateStatus(Request $request, ShipmentModel $shipment): RedirectResponse
     {
         $this->authorizeAdmin($request);
 
@@ -167,7 +167,7 @@ class ShipmentController extends Controller
         }
     }
 
-    public function destroy(Request $request, Shipment $shipment): RedirectResponse
+    public function destroy(Request $request, ShipmentModel $shipment): RedirectResponse
     {
         $this->authorizeAdmin($request);
         $resi = $shipment->tracking_number;
@@ -178,7 +178,7 @@ class ShipmentController extends Controller
             ->with('success', "Pengiriman {$resi} berhasil dihapus.");
     }
 
-    public function invoice(Request $request, Shipment $shipment): View
+    public function invoice(Request $request, ShipmentModel $shipment): View
     {
         $this->authorizeAccess($request, $shipment);
         $shipment->load(['sender', 'courier', 'packages']);
@@ -187,7 +187,15 @@ class ShipmentController extends Controller
         return view('shipments.invoice', compact('shipment', 'invoice'));
     }
 
-    private function authorizeAccess(Request $request, Shipment $shipment): void
+    public function printWaybill(Request $request, ShipmentModel $shipment): View
+    {
+        $this->authorizeAccess($request, $shipment);
+        $shipment->load(['sender', 'courier', 'packages']);
+
+        return view('shipments.print', compact('shipment'));
+    }
+
+    private function authorizeAccess(Request $request, ShipmentModel $shipment): void
     {
         $user = $request->user();
         if (!$user->isAdmin() && $shipment->sender_id !== $user->id) {

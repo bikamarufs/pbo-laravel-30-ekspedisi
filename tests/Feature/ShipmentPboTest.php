@@ -2,21 +2,19 @@
 
 namespace Tests\Feature;
 
-use App\Domain\AbstractShipmentProcessor;
-use App\Domain\CargoShipping;
-use App\Domain\ExpressShipping;
+use App\Domain\CargoShipment;
+use App\Domain\ExpressShipment;
 use App\Domain\FinalInvoiceReceipt;
 use App\Domain\PackageItem;
-use App\Domain\RegularShipping;
-use App\Domain\ShipmentOrder;
+use App\Domain\RegularShipment;
+use App\Domain\Shipment;
 use App\Domain\ShippingRateCalculator;
-use App\Domain\ShippingService;
 use App\Domain\SlaMonitor;
 use App\Domain\WaybillGenerator;
 use App\Exceptions\InvalidShipmentStatusException;
 use App\Interfaces\BillableInterface;
 use App\Interfaces\TrackableInterface;
-use App\Models\Shipment;
+use App\Models\Shipment as ShipmentModel;
 use App\Models\User;
 use DateTimeImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -33,12 +31,13 @@ class ShipmentPboTest extends TestCase
 
     public function test_polymorphism_of_shipping_services_calculates_distinct_costs_and_sla(): void
     {
-        $regular = new RegularShipping();
-        $express = new ExpressShipping();
-        $cargo = new CargoShipping();
+        $regular = new RegularShipment();
+        $express = new ExpressShipment();
+        $cargo = new CargoShipment();
 
-        $this->assertInstanceOf(ShippingService::class, $regular);
-        $this->assertInstanceOf(AbstractShipmentProcessor::class, $express);
+        $this->assertInstanceOf(Shipment::class, $regular);
+        $this->assertInstanceOf(Shipment::class, $express);
+        $this->assertInstanceOf(Shipment::class, $cargo);
 
         $regularCost = $regular->calculateCost(5.0, 200.0);
         $expressCost = $express->calculateCost(5.0, 200.0);
@@ -55,12 +54,12 @@ class ShipmentPboTest extends TestCase
 
     public function test_abstraction_and_final_classes_enforce_oop_constraints(): void
     {
-        $abstractProcessor = new ReflectionClass(AbstractShipmentProcessor::class);
-        $shippingService = new ReflectionClass(ShippingService::class);
+        $abstractShipment = new ReflectionClass(Shipment::class);
         $finalInvoice = new ReflectionClass(FinalInvoiceReceipt::class);
 
-        $this->assertTrue($abstractProcessor->isAbstract());
-        $this->assertTrue($shippingService->isAbstract());
+        $this->assertTrue($abstractShipment->isAbstract());
+        $this->assertTrue($abstractShipment->implementsInterface(TrackableInterface::class));
+        $this->assertTrue($abstractShipment->implementsInterface(BillableInterface::class));
         $this->assertTrue($finalInvoice->isFinal());
         $this->assertTrue($finalInvoice->getMethod('validateResiFormat')->isFinal());
     }
@@ -92,7 +91,7 @@ class ShipmentPboTest extends TestCase
         $this->assertSame('TRK-20261210-0037', $resi);
         $this->assertSame('TRK-20261210-ABCD', WaybillGenerator::formatResi('ab-cd', '20261210'));
 
-        $order = new ShipmentOrder($resi, 'Pringsewu', 'Jakarta', 'express');
+        $order = new ExpressShipment($resi, 'Pringsewu', 'Jakarta');
         $order->addPackage(new PackageItem('Laptop', 'Elektronik', 2.0, 40, 30, 10));
 
         $this->assertInstanceOf(TrackableInterface::class, $order);
@@ -112,7 +111,7 @@ class ShipmentPboTest extends TestCase
 
     public function test_delivered_shipment_cannot_revert_to_pending(): void
     {
-        $order = new ShipmentOrder('TRK-20261210-9999', 'Bandar Lampung', 'Bandung', 'reguler', 'Delivered');
+        $order = new RegularShipment('TRK-20261210-9999', 'Bandar Lampung', 'Bandung', 'Delivered');
 
         $this->expectException(InvalidShipmentStatusException::class);
         $order->recordCheckpoint('Hub Bandung', 'Pending', 'Coba mundur status');
@@ -160,7 +159,7 @@ class ShipmentPboTest extends TestCase
             ],
         ]);
 
-        $shipment = Shipment::first();
+        $shipment = ShipmentModel::first();
         $this->assertNotNull($shipment);
         $response->assertRedirect(route('shipments.show', $shipment));
         $this->assertMatchesRegularExpression('/^TRK-\d{8}-[A-Z0-9]{4}$/', $shipment->tracking_number);
@@ -189,7 +188,7 @@ class ShipmentPboTest extends TestCase
 
         $admin = User::factory()->create(['role' => 'admin']);
         $sender = User::factory()->create(['role' => 'user']);
-        $shipment = Shipment::create([
+        $shipment = ShipmentModel::create([
             'tracking_number' => 'TRK-20261210-7777',
             'sender_id' => $sender->id,
             'receiver_name' => 'Budi',
@@ -220,5 +219,24 @@ class ShipmentPboTest extends TestCase
         $statusRes->assertRedirect();
         $statusRes->assertSessionHas('error');
         $this->assertSame('Delivered', $shipment->fresh()->current_status);
+    }
+
+    public function test_public_polymorphic_rate_comparison_returns_all_three_services(): void
+    {
+        $response = $this->postJson(route('tracker.compare'), [
+            'origin_city' => 'Pringsewu',
+            'destination_city' => 'Bandung',
+            'weight_kg' => 3,
+            'length_cm' => 40,
+            'width_cm' => 30,
+            'height_cm' => 20,
+            'distance_km' => 350,
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.volumetric_weight_kg', 4)
+            ->assertJsonPath('data.chargeable_weight_kg', 4)
+            ->assertJsonCount(3, 'data.services');
     }
 }

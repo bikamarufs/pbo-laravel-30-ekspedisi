@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Domain\ShipmentOrder;
+use App\Domain\Shipment as DomainShipment;
 use App\Domain\SlaMonitor;
 use DateTimeImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -72,24 +72,33 @@ class Shipment extends Model
     }
 
     /**
-     * Materi 12 PBO: Integrasi Model Eloquent ke Objek Domain ShipmentOrder.
+     * Materi 12 PBO: Integrasi Model Eloquent ke Objek Domain Shipment (Polymorphic).
      */
-    public function toDomainObject(): ShipmentOrder
+    public function toDomainObject(): DomainShipment
     {
-        $order = new ShipmentOrder(
+        $shipment = DomainShipment::forType(
+            serviceType: $this->service_type,
             trackingNumber: $this->tracking_number,
             originCity: $this->origin_city,
             destinationCity: $this->destination_city,
-            serviceType: $this->service_type,
             currentStatus: $this->current_status
         );
-        $order->setDistanceKm((float) $this->distance_km);
+        $shipment->setDistanceKm((float) $this->distance_km);
 
         foreach ($this->packages as $pkg) {
-            $order->addPackage($pkg->toDomainObject());
+            $shipment->addPackage($pkg->toDomainObject());
         }
 
-        return $order;
+        return $shipment;
+    }
+
+    public function getServiceCodeAttribute(): string
+    {
+        return match ($this->service_type) {
+            'express' => 'EXP',
+            'kargo' => 'CRG',
+            default => 'REG',
+        };
     }
 
     /**

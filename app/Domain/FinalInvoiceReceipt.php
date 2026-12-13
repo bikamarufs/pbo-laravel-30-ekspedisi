@@ -11,12 +11,12 @@ use InvalidArgumentException;
  */
 final class FinalInvoiceReceipt implements BillableInterface
 {
-    private ShipmentOrder $order;
+    private Shipment $shipment;
     private float $taxRate;
 
-    public function __construct(ShipmentOrder $order, ?float $taxRate = null)
+    public function __construct(Shipment $shipment, ?float $taxRate = null)
     {
-        $this->order = $order;
+        $this->shipment = $shipment;
         $this->taxRate = $taxRate ?? ShippingRateCalculator::$taxRate;
     }
 
@@ -30,7 +30,7 @@ final class FinalInvoiceReceipt implements BillableInterface
 
     public function getSubtotal(): float
     {
-        return $this->order->calculateTotalBill();
+        return $this->shipment->calculateTotalBill();
     }
 
     public function getTaxAmount(): float
@@ -48,17 +48,18 @@ final class FinalInvoiceReceipt implements BillableInterface
      */
     public function toReceiptArray(): array
     {
-        $resi = $this->order->getTrackingNumber();
+        $resi = $this->shipment->getTrackingNumber();
         if (!$this->validateResiFormat($resi)) {
             throw new InvalidArgumentException("Format resi invoice tidak valid: {$resi}");
         }
 
         return [
             'tracking_number' => $resi,
-            'origin' => $this->order->getOriginCity(),
-            'destination' => $this->order->getDestinationCity(),
-            'service_type' => $this->order->getServiceType(),
-            'chargeable_weight' => $this->order->getTotalChargeableWeight(),
+            'origin' => $this->shipment->getOriginCity(),
+            'destination' => $this->shipment->getDestinationCity(),
+            'service_type' => $this->shipment->getServiceType(),
+            'service_code' => $this->shipment->getServiceCode(),
+            'chargeable_weight' => $this->shipment->getTotalChargeableWeight(),
             'subtotal' => $this->getSubtotal(),
             'tax_rate_percent' => $this->taxRate * 100,
             'tax_amount' => $this->getTaxAmount(),

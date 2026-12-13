@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Route;
 // Halaman Publik: Live Waybill Tracker & Kalkulator Ongkir
 Route::get('/', [PublicTrackerController::class, 'index'])->name('tracker.index');
 Route::post('/api/estimate-rate', [PublicTrackerController::class, 'estimateRate'])->name('tracker.estimate');
+Route::post('/api/compare-rates', [PublicTrackerController::class, 'compareRates'])->name('tracker.compare');
 
 // Autentikasi
 Route::middleware('guest')->group(function () {
@@ -32,6 +33,7 @@ Route::middleware('auth')->group(function () {
     // Pengiriman (User dapat melihat & membuat miliknya; Admin kelola semua)
     Route::resource('shipments', ShipmentController::class);
     Route::get('/shipments/{shipment}/invoice', [ShipmentController::class, 'invoice'])->name('shipments.invoice');
+    Route::get('/shipments/{shipment}/print', [ShipmentController::class, 'printWaybill'])->name('shipments.print');
 
     // Paket Barang
     Route::resource('packages', PackageController::class)->except(['show']);

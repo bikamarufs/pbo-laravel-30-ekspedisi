@@ -3,11 +3,11 @@
 namespace Database\Seeders;
 
 use App\Domain\PackageItem;
-use App\Domain\ShippingService;
+use App\Domain\Shipment as DomainShipment;
 use App\Models\Courier;
 use App\Models\DeliveryIncident;
 use App\Models\Package;
-use App\Models\Shipment;
+use App\Models\Shipment as ShipmentModel;
 use App\Models\TrackingLog;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -294,7 +294,7 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($demoShipments as $data) {
-            if (Shipment::where('tracking_number', $data['tracking_number'])->exists()) {
+            if (ShipmentModel::where('tracking_number', $data['tracking_number'])->exists()) {
                 continue;
             }
 
@@ -319,10 +319,10 @@ class DatabaseSeeder extends Seeder
             }
 
             $chargeableWeight = max($totalWeight, $volumetricWeight);
-            $shippingService = ShippingService::forType($data['service_type']);
-            $shippingCost = $shippingService->calculateCost($chargeableWeight, $data['distance_km']) + $fragileSurcharge;
+            $domainShipment = DomainShipment::forType($data['service_type']);
+            $shippingCost = $domainShipment->calculateCost($chargeableWeight, $data['distance_km']) + $fragileSurcharge;
 
-            $shipment = Shipment::create([
+            $shipment = ShipmentModel::create([
                 'tracking_number' => $data['tracking_number'],
                 'sender_id' => $data['sender_id'],
                 'courier_id' => $data['courier_id'],
@@ -337,7 +337,7 @@ class DatabaseSeeder extends Seeder
                 'chargeable_weight' => round($chargeableWeight, 2),
                 'distance_km' => $data['distance_km'],
                 'shipping_cost' => round($shippingCost, 2),
-                'estimated_days' => $shippingService->getEstimatedDays(),
+                'estimated_days' => $domainShipment->getEstimatedDays(),
                 'current_status' => $data['current_status'],
                 'shipped_at' => $data['shipped_at'],
                 'delivered_at' => $data['delivered_at'],

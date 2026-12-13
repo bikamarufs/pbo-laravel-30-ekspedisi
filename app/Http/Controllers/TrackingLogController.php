@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Domain\ShipmentOrder;
+use App\Domain\Shipment as DomainShipment;
 use App\Exceptions\InvalidShipmentStatusException;
 use App\Models\Courier;
-use App\Models\Shipment;
+use App\Models\Shipment as ShipmentModel;
 use App\Models\TrackingLog;
 use App\Services\ShipmentTrackingService;
 use Illuminate\Http\RedirectResponse;
@@ -36,16 +36,16 @@ class TrackingLogController extends Controller
         }
 
         $logs = $query->orderByDesc('scanned_at')->orderByDesc('id')->paginate(12)->withQueryString();
-        $statuses = ShipmentOrder::STATUS_FLOW;
+        $statuses = DomainShipment::STATUS_FLOW;
 
         return view('tracking_logs.index', compact('logs', 'statuses'));
     }
 
     public function create(): View
     {
-        $shipments = Shipment::latest()->get();
+        $shipments = ShipmentModel::latest()->get();
         $couriers = Courier::orderBy('name')->get();
-        $statuses = ShipmentOrder::STATUS_FLOW;
+        $statuses = DomainShipment::STATUS_FLOW;
 
         return view('tracking_logs.create', compact('shipments', 'couriers', 'statuses'));
     }
@@ -60,7 +60,7 @@ class TrackingLogController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $shipment = Shipment::findOrFail($validated['shipment_id']);
+        $shipment = ShipmentModel::findOrFail($validated['shipment_id']);
 
         try {
             $this->trackingService->updateShipmentStatus(
