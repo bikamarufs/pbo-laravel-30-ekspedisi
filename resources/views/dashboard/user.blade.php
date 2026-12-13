@@ -25,8 +25,8 @@
     </div>
     <div class="col-md-3">
         <div class="card p-3 border-start border-4 border-info">
-            <div class="text-muted small">Total Biaya Kirim</div>
-            <div class="fs-5 fw-bold text-navy">Rp {{ number_format($analytics['total_revenue'], 0, ',', '.') }}</div>
+            <div class="text-muted small text-truncate">Total Biaya Kirim</div>
+            <div class="fs-5 fw-bold text-navy text-nowrap">Rp {{ number_format($analytics['total_revenue'], 0, ',', '.') }}</div>
         </div>
     </div>
 </div>

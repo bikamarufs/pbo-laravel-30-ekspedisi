@@ -239,4 +239,43 @@ class ShipmentPboTest extends TestCase
             ->assertJsonPath('data.chargeable_weight_kg', 4)
             ->assertJsonCount(3, 'data.services');
     }
+
+    public function test_print_waybill_thermal_sticker_displays_service_code_and_fragile_warning(): void
+    {
+        $user = User::factory()->create(['role' => 'user']);
+        $shipment = ShipmentModel::create([
+            'tracking_number' => 'TRK-20261213-8888',
+            'sender_id' => $user->id,
+            'receiver_name' => 'Rina Kartika',
+            'receiver_phone' => '081288990011',
+            'receiver_address' => 'Jl. Diponegoro No. 5, Surabaya',
+            'origin_city' => 'Pringsewu',
+            'destination_city' => 'Surabaya',
+            'service_type' => 'express',
+            'total_weight' => 2.5,
+            'volumetric_weight' => 2.0,
+            'chargeable_weight' => 2.5,
+            'distance_km' => 850,
+            'shipping_cost' => 131750,
+            'estimated_days' => 2,
+            'current_status' => 'Pending',
+        ]);
+
+        $shipment->packages()->create([
+            'item_name' => 'Kamera Mirrorless',
+            'category' => 'Elektronik',
+            'weight_kg' => 2.5,
+            'length_cm' => 30,
+            'width_cm' => 20,
+            'height_cm' => 20,
+            'is_fragile' => true,
+            'declared_value' => 8000000,
+        ]);
+
+        $res = $this->actingAs($user)->get(route('shipments.print', $shipment));
+        $res->assertOk();
+        $res->assertSee('TRK-20261213-8888');
+        $res->assertSee('EXP');
+        $res->assertSee('FRAGILE - JANGAN DIBANTING');
+    }
 }

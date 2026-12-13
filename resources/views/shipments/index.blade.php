@@ -48,24 +48,24 @@
     </div>
 
     <div class="table-responsive">
-        <table class="table table-hover align-middle">
+        <table class="table table-hover align-middle table-sm mb-0">
             <thead class="table-light">
                 <tr>
-                    <th>Nomor Resi</th>
+                    <th class="text-nowrap">Nomor Resi</th>
                     <th>Rute</th>
                     <th>Penerima</th>
-                    <th>Layanan</th>
-                    <th>Berat Tertagih</th>
-                    <th>Ongkir</th>
-                    <th>Status</th>
-                    <th>SLA Detector</th>
-                    <th class="text-end">Aksi</th>
+                    <th class="text-nowrap">Layanan</th>
+                    <th class="text-nowrap">Berat</th>
+                    <th class="text-nowrap">Ongkir</th>
+                    <th class="text-nowrap">Status</th>
+                    <th class="text-nowrap">SLA Monitor</th>
+                    <th class="text-end text-nowrap" style="min-width: 145px;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($shipments as $shipment)
                     <tr>
-                        <td>
+                        <td class="text-nowrap">
                             <a href="{{ route('shipments.show', $shipment) }}" class="fw-bold text-navy text-decoration-none">
                                 {{ $shipment->tracking_number }}
                             </a>
@@ -75,27 +75,30 @@
                             <div class="fw-semibold">{{ $shipment->receiver_name }}</div>
                             <span class="text-muted">{{ $shipment->receiver_phone }}</span>
                         </td>
-                        <td><span class="badge bg-light text-dark border text-uppercase">{{ $shipment->service_type }}</span></td>
-                        <td class="small">{{ $shipment->chargeable_weight }} kg</td>
-                        <td class="small fw-semibold">Rp {{ number_format($shipment->shipping_cost, 0, ',', '.') }}</td>
-                        <td>@include('partials.status_badge', ['status' => $shipment->current_status])</td>
-                        <td>@include('partials.sla_badge', ['slaRisk' => $shipment->sla_risk])</td>
-                        <td class="text-end">
-                            <div class="btn-group btn-group-sm">
-                                <a href="{{ route('shipments.show', $shipment) }}" class="btn btn-outline-primary" title="Detail">
+                        <td class="text-nowrap"><span class="badge bg-light text-dark border text-uppercase">{{ $shipment->service_code }}</span></td>
+                        <td class="small text-nowrap">{{ $shipment->chargeable_weight }} kg</td>
+                        <td class="small fw-semibold text-nowrap">Rp {{ number_format($shipment->shipping_cost, 0, ',', '.') }}</td>
+                        <td class="text-nowrap">@include('partials.status_badge', ['status' => $shipment->current_status])</td>
+                        <td class="text-nowrap">@include('partials.sla_badge', ['slaRisk' => $shipment->sla_risk])</td>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <a href="{{ route('shipments.show', $shipment) }}" class="btn btn-sm btn-outline-primary" title="Detail">
                                     <i class="bi bi-eye"></i>
                                 </a>
-                                <a href="{{ route('shipments.invoice', $shipment) }}" class="btn btn-outline-success" title="Invoice">
+                                <a href="{{ route('shipments.print', $shipment) }}" target="_blank" class="btn btn-sm btn-outline-dark" title="Cetak Resi">
+                                    <i class="bi bi-upc-scan"></i>
+                                </a>
+                                <a href="{{ route('shipments.invoice', $shipment) }}" target="_blank" class="btn btn-sm btn-outline-success" title="Invoice">
                                     <i class="bi bi-receipt"></i>
                                 </a>
                                 @if(auth()->user()->isAdmin())
-                                    <a href="{{ route('shipments.edit', $shipment) }}" class="btn btn-outline-secondary" title="Edit">
+                                    <a href="{{ route('shipments.edit', $shipment) }}" class="btn btn-sm btn-outline-secondary" title="Edit">
                                         <i class="bi bi-pencil"></i>
                                     </a>
-                                    <form action="{{ route('shipments.destroy', $shipment) }}" method="POST" onsubmit="return confirm('Hapus pengiriman {{ $shipment->tracking_number }}?')">
+                                    <form action="{{ route('shipments.destroy', $shipment) }}" method="POST" class="d-inline m-0" onsubmit="return confirm('Hapus pengiriman {{ $shipment->tracking_number }}?')">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="submit" class="btn btn-outline-danger" title="Hapus">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus">
                                             <i class="bi bi-trash"></i>
                                         </button>
                                     </form>

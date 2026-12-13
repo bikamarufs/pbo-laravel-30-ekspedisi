@@ -8,11 +8,14 @@
     <a href="{{ route('shipments.index') }}" class="btn btn-sm btn-outline-secondary">
         <i class="bi bi-arrow-left me-1"></i>Kembali
     </a>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <a href="{{ route('tracker.index', ['resi' => $shipment->tracking_number]) }}" target="_blank" class="btn btn-sm btn-outline-primary">
-            <i class="bi bi-box-arrow-up-right me-1"></i>Lihat di Tracker Publik
+            <i class="bi bi-box-arrow-up-right me-1"></i>Tracker Publik
         </a>
-        <a href="{{ route('shipments.invoice', $shipment) }}" class="btn btn-sm btn-emerald">
+        <a href="{{ route('shipments.print', $shipment) }}" target="_blank" class="btn btn-sm btn-navy">
+            <i class="bi bi-upc-scan me-1"></i>Cetak Resi
+        </a>
+        <a href="{{ route('shipments.invoice', $shipment) }}" target="_blank" class="btn btn-sm btn-emerald">
             <i class="bi bi-printer me-1"></i>Cetak Invoice Resmi
         </a>
     </div>

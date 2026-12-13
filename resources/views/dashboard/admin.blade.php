@@ -7,45 +7,45 @@
 <div class="row g-3 mb-4">
     <div class="col-sm-6 col-xl-3">
         <div class="card p-3 h-100 border-start border-4 border-primary">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <div class="text-muted small">Total Pengiriman</div>
-                    <div class="fs-3 fw-bold text-navy">{{ $analytics['total_shipments'] }}</div>
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small text-truncate">Total Pengiriman</div>
+                    <div class="fs-4 fw-bold text-navy mb-0">{{ $analytics['total_shipments'] }}</div>
                 </div>
-                <span class="rounded-3 bg-primary bg-opacity-10 p-3 text-primary"><i class="bi bi-box-seam fs-4"></i></span>
+                <span class="rounded-3 bg-primary bg-opacity-10 p-2 p-md-3 text-primary flex-shrink-0"><i class="bi bi-box-seam fs-5"></i></span>
             </div>
         </div>
     </div>
     <div class="col-sm-6 col-xl-3">
         <div class="card p-3 h-100 border-start border-4 border-warning">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <div class="text-muted small">Dalam Perjalanan</div>
-                    <div class="fs-3 fw-bold text-navy">{{ $analytics['in_transit_count'] }}</div>
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small text-truncate">Dalam Perjalanan</div>
+                    <div class="fs-4 fw-bold text-navy mb-0">{{ $analytics['in_transit_count'] }}</div>
                 </div>
-                <span class="rounded-3 bg-warning bg-opacity-10 p-3 text-warning"><i class="bi bi-truck fs-4"></i></span>
+                <span class="rounded-3 bg-warning bg-opacity-10 p-2 p-md-3 text-warning flex-shrink-0"><i class="bi bi-truck fs-5"></i></span>
             </div>
         </div>
     </div>
     <div class="col-sm-6 col-xl-3">
         <div class="card p-3 h-100 border-start border-4 border-info">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <div class="text-muted small">Kurir Aktif</div>
-                    <div class="fs-3 fw-bold text-navy">{{ $analytics['active_couriers'] }} / {{ $analytics['total_couriers'] }}</div>
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small text-truncate">Kurir Aktif</div>
+                    <div class="fs-4 fw-bold text-navy mb-0">{{ $analytics['active_couriers'] }} / {{ $analytics['total_couriers'] }}</div>
                 </div>
-                <span class="rounded-3 bg-info bg-opacity-10 p-3 text-info"><i class="bi bi-person-badge fs-4"></i></span>
+                <span class="rounded-3 bg-info bg-opacity-10 p-2 p-md-3 text-info flex-shrink-0"><i class="bi bi-person-badge fs-5"></i></span>
             </div>
         </div>
     </div>
     <div class="col-sm-6 col-xl-3">
         <div class="card p-3 h-100 border-start border-4 border-success">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <div class="text-muted small">Total Pendapatan Ongkir</div>
-                    <div class="fs-4 fw-bold text-emerald">Rp {{ number_format($analytics['total_revenue'], 0, ',', '.') }}</div>
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="min-w-0 flex-grow-1">
+                    <div class="text-muted small text-truncate">Total Pendapatan Ongkir</div>
+                    <div class="fs-5 fw-bold text-emerald mb-0 text-nowrap">Rp {{ number_format($analytics['total_revenue'], 0, ',', '.') }}</div>
                 </div>
-                <span class="rounded-3 bg-success bg-opacity-10 p-3 text-success"><i class="bi bi-cash-stack fs-4"></i></span>
+                <span class="rounded-3 bg-success bg-opacity-10 p-2 p-md-3 text-success flex-shrink-0"><i class="bi bi-cash-stack fs-5"></i></span>
             </div>
         </div>
     </div>
