@@ -6,6 +6,11 @@
 @section('content')
 <form method="POST" action="{{ route('shipments.store') }}">
     @csrf
+    <datalist id="supportedCities">
+        @foreach($cities as $city)
+            <option value="{{ $city }}">
+        @endforeach
+    </datalist>
     <div class="row g-4">
         <div class="col-lg-6">
             <div class="card p-4 h-100">
@@ -25,11 +30,11 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Kota Asal</label>
-                        <input type="text" name="origin_city" value="{{ old('origin_city', 'Pringsewu') }}" class="form-control" required>
+                        <input type="text" name="origin_city" id="originCity" list="supportedCities" value="{{ old('origin_city', 'Pringsewu') }}" class="form-control" required>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Kota Tujuan</label>
-                        <input type="text" name="destination_city" value="{{ old('destination_city') }}" class="form-control" required>
+                        <input type="text" name="destination_city" id="destinationCity" list="supportedCities" value="{{ old('destination_city') }}" class="form-control" required>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Layanan Pengiriman</label>
@@ -41,7 +46,8 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-semibold">Estimasi Jarak (km)</label>
-                        <input type="number" step="1" min="1" name="distance_km" value="{{ old('distance_km', 250) }}" class="form-control" required>
+                        <input type="number" step="0.01" min="0" name="distance_km" id="distanceKm" value="{{ old('distance_km', $fallbackDistance) }}" class="form-control" required>
+                        <small class="text-muted">Dihitung otomatis untuk kota terdaftar; kota bebas memakai jarak fallback yang dapat disesuaikan.</small>
                     </div>
 
                     @if(auth()->user()->isAdmin())
@@ -123,6 +129,41 @@
 
 @push('scripts')
 <script>
+const routeCityCoordinates = @json($cityCoordinates);
+const fallbackDistanceKm = Number(@json($fallbackDistance));
+const originCityInput = document.getElementById('originCity');
+const destinationCityInput = document.getElementById('destinationCity');
+const distanceInput = document.getElementById('distanceKm');
+
+function findCityCoordinates(city) {
+    const cityName = Object.keys(routeCityCoordinates).find(
+        name => name.toLowerCase() === city.trim().toLowerCase()
+    );
+    return cityName ? routeCityCoordinates[cityName] : null;
+}
+
+function updateEstimatedDistance() {
+    const origin = findCityCoordinates(originCityInput.value);
+    const destination = findCityCoordinates(destinationCityInput.value);
+
+    if (origin && destination) {
+        const toRadians = degrees => degrees * Math.PI / 180;
+        const latitudeDelta = toRadians(destination.lat - origin.lat);
+        const longitudeDelta = toRadians(destination.lng - origin.lng);
+        const originLatitude = toRadians(origin.lat);
+        const destinationLatitude = toRadians(destination.lat);
+        const a = Math.sin(latitudeDelta / 2) ** 2
+            + Math.cos(originLatitude) * Math.cos(destinationLatitude) * Math.sin(longitudeDelta / 2) ** 2;
+        distanceInput.value = (6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2);
+    } else if (originCityInput.value.trim() && destinationCityInput.value.trim()) {
+        distanceInput.value = fallbackDistanceKm;
+    }
+}
+
+originCityInput.addEventListener('input', updateEstimatedDistance);
+destinationCityInput.addEventListener('input', updateEstimatedDistance);
+updateEstimatedDistance();
+
 let pkgIdx = 1;
 function addPackageRow() {
     const container = document.getElementById('packageRows');

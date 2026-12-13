@@ -46,6 +46,14 @@
                         <td class="text-end">
                             <div class="btn-group btn-group-sm">
                                 <a href="{{ route('tracking-logs.edit', $log) }}" class="btn btn-outline-secondary"><i class="bi bi-pencil"></i></a>
+                                @if(!in_array($log->shipment->current_status, ['Delivered', 'Returned'], true))
+                                    <form method="POST" action="{{ route('shipments.auto-transit', $log->shipment) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-outline-success" title="Lanjut Checkpoint Berikutnya (Auto-Transit)" aria-label="Lanjut Checkpoint Berikutnya (Auto-Transit)">
+                                            <i class="bi bi-signpost-split"></i>
+                                        </button>
+                                    </form>
+                                @endif
                                 <form method="POST" action="{{ route('tracking-logs.destroy', $log) }}" onsubmit="return confirm('Hapus log pelacakan ini?')">
                                     @csrf
                                     @method('DELETE')

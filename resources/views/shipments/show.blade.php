@@ -121,6 +121,14 @@
         @if(auth()->user()->isAdmin())
             <div class="card p-4 mb-4">
                 <h5 class="fw-bold text-navy mb-3"><i class="bi bi-arrow-repeat me-2 text-emerald"></i>Update Status Pelacakan</h5>
+                @if(!in_array($shipment->current_status, ['Delivered', 'Returned'], true))
+                    <form method="POST" action="{{ route('shipments.auto-transit', $shipment) }}" class="mb-3">
+                        @csrf
+                        <button type="submit" class="btn btn-outline-success w-100 fw-semibold">
+                            <i class="bi bi-signpost-split me-1"></i>Lanjut Checkpoint Berikutnya (Auto-Transit)
+                        </button>
+                    </form>
+                @endif
                 <form method="POST" action="{{ route('shipments.update-status', $shipment) }}">
                     @csrf
                     <div class="mb-3">

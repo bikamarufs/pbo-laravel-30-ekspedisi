@@ -41,6 +41,7 @@ Route::middleware('auth')->group(function () {
     // Khusus Admin
     Route::middleware('role:admin')->group(function () {
         Route::post('/shipments/{shipment}/status', [ShipmentController::class, 'updateStatus'])->name('shipments.update-status');
+        Route::post('/shipments/{shipment}/auto-transit', [ShipmentController::class, 'advanceAutoTransit'])->name('shipments.auto-transit');
         Route::resource('couriers', CourierController::class)->except(['show']);
         Route::resource('tracking-logs', TrackingLogController::class)->except(['show']);
         Route::resource('incidents', DeliveryIncidentController::class)->except(['show']);

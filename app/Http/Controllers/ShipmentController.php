@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Domain\Shipment as DomainShipment;
+use App\Domain\RoutePlanner;
 use App\Exceptions\InvalidShipmentStatusException;
 use App\Models\Courier;
 use App\Models\Shipment as ShipmentModel;
@@ -58,7 +59,15 @@ class ShipmentController extends Controller
     public function create(Request $request): View
     {
         $couriers = $request->user()->isAdmin() ? Courier::orderBy('name')->get() : collect();
-        return view('shipments.create', compact('couriers'));
+        $routePlanner = new RoutePlanner();
+        $cities = RoutePlanner::getSupportedCities();
+        $cityCoordinates = [];
+        foreach ($cities as $city) {
+            $cityCoordinates[$city] = $routePlanner->getCoordinates($city);
+        }
+        $fallbackDistance = RoutePlanner::DEFAULT_DISTANCE_KM;
+
+        return view('shipments.create', compact('couriers', 'cities', 'cityCoordinates', 'fallbackDistance'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -70,7 +79,7 @@ class ShipmentController extends Controller
             'origin_city' => ['required', 'string', 'max:100'],
             'destination_city' => ['required', 'string', 'max:100'],
             'service_type' => ['required', 'in:reguler,express,kargo'],
-            'distance_km' => ['required', 'numeric', 'min:1'],
+            'distance_km' => ['required', 'numeric', 'min:0'],
             'courier_id' => ['nullable', 'exists:couriers,id'],
             'packages' => ['required', 'array', 'min:1'],
             'packages.*.item_name' => ['required', 'string', 'max:150'],
@@ -162,6 +171,21 @@ class ShipmentController extends Controller
             return redirect()
                 ->route('shipments.show', $shipment)
                 ->with('success', "Status pengiriman berhasil diperbarui menjadi {$validated['status']}.");
+        } catch (InvalidShipmentStatusException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+    }
+
+    public function advanceAutoTransit(Request $request, ShipmentModel $shipment): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        try {
+            $log = $this->trackingService->advanceShipmentRoute($shipment);
+
+            return redirect()
+                ->route('shipments.show', $shipment)
+                ->with('success', "Auto-transit mencatat {$log->status} — {$log->location}.");
         } catch (InvalidShipmentStatusException $e) {
             return back()->with('error', $e->getMessage());
         }

@@ -7,6 +7,7 @@ use App\Domain\ExpressShipment;
 use App\Domain\FinalInvoiceReceipt;
 use App\Domain\PackageItem;
 use App\Domain\RegularShipment;
+use App\Domain\RoutePlanner;
 use App\Domain\Shipment;
 use App\Domain\ShippingRateCalculator;
 use App\Domain\SlaMonitor;
@@ -117,6 +118,28 @@ class ShipmentPboTest extends TestCase
         $order->recordCheckpoint('Hub Bandung', 'Pending', 'Coba mundur status');
     }
 
+    public function test_route_planner_calculates_distance_and_sumatra_java_checkpoints(): void
+    {
+        $planner = new RoutePlanner();
+        $distance = $planner->calculateHaversineDistance('Pringsewu', 'Bandung');
+
+        $this->assertGreaterThan(0, $distance);
+        $this->assertSame($distance, $planner->calculateHaversineDistance('Bandung', 'Pringsewu'));
+        $this->assertSame(
+            RoutePlanner::DEFAULT_DISTANCE_KM,
+            $planner->calculateHaversineDistance('Kota Bebas', 'Bandung')
+        );
+
+        $checkpoints = $planner->generateTransitCheckpoints('Pringsewu', 'Bandung');
+        $this->assertSame([
+            'Agen Pringsewu',
+            'Hub Bandar Lampung',
+            'Pelabuhan Bakauheni - Sortir Merak',
+            'Gateway Bandung',
+            'Kurir Menuju Alamat Penerima',
+        ], array_column($checkpoints, 'location'));
+    }
+
     public function test_smart_sla_monitor_detects_delay_risk(): void
     {
         $monitor = new SlaMonitor();
@@ -163,11 +186,98 @@ class ShipmentPboTest extends TestCase
         $this->assertNotNull($shipment);
         $response->assertRedirect(route('shipments.show', $shipment));
         $this->assertMatchesRegularExpression('/^TRK-\d{8}-[A-Z0-9]{4}$/', $shipment->tracking_number);
+        $this->assertSame(
+            (new RoutePlanner())->calculateHaversineDistance('Pringsewu', 'Bandung'),
+            $shipment->distance_km
+        );
 
         $publicRes = $this->get(route('tracker.index', ['resi' => $shipment->tracking_number]));
         $publicRes->assertOk();
         $publicRes->assertSee($shipment->tracking_number);
         $publicRes->assertSee('Andi Wijaya');
+        $publicRes->assertSee('Peta Rute Pengiriman');
+        $publicRes->assertSee('routeMap');
+    }
+
+    public function test_unknown_cities_keep_the_submitted_fallback_distance(): void
+    {
+        $user = User::factory()->create(['role' => 'user']);
+
+        $this->actingAs($user)->post(route('shipments.store'), [
+            'receiver_name' => 'Rina',
+            'receiver_phone' => '081234567890',
+            'receiver_address' => 'Alamat tujuan',
+            'origin_city' => 'Kota Asal Bebas',
+            'destination_city' => 'Kota Tujuan Bebas',
+            'service_type' => 'reguler',
+            'distance_km' => 321,
+            'packages' => [
+                [
+                    'item_name' => 'Buku',
+                    'category' => 'Dokumen',
+                    'weight_kg' => 1,
+                    'length_cm' => 20,
+                    'width_cm' => 15,
+                    'height_cm' => 5,
+                ],
+            ],
+        ]);
+
+        $this->assertSame(321.0, ShipmentModel::firstOrFail()->distance_km);
+    }
+
+    public function test_admin_can_advance_auto_transit_until_delivery(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $sender = User::factory()->create(['role' => 'user']);
+        $shipment = ShipmentModel::create([
+            'tracking_number' => 'TRK-20261213-4567',
+            'sender_id' => $sender->id,
+            'receiver_name' => 'Andi Wijaya',
+            'receiver_phone' => '081234567890',
+            'receiver_address' => 'Jl. Merdeka, Bandung',
+            'origin_city' => 'Pringsewu',
+            'destination_city' => 'Bandung',
+            'service_type' => 'reguler',
+            'total_weight' => 1,
+            'volumetric_weight' => 1,
+            'chargeable_weight' => 1,
+            'distance_km' => 300,
+            'shipping_cost' => 28000,
+            'estimated_days' => 4,
+            'current_status' => 'Pending',
+        ]);
+        $shipment->trackingLogs()->create([
+            'location' => 'Pringsewu',
+            'status' => 'Pending',
+            'notes' => 'Pesanan dibuat.',
+            'scanned_at' => now(),
+        ]);
+
+        $this->actingAs($admin);
+        $this->get(route('tracking-logs.index'))
+            ->assertOk()
+            ->assertSee('Lanjut Checkpoint Berikutnya (Auto-Transit)');
+        $expectedCheckpoints = [
+            ['Picked Up', 'Agen Pringsewu'],
+            ['In Transit', 'Hub Bandar Lampung'],
+            ['In Transit', 'Pelabuhan Bakauheni - Sortir Merak'],
+            ['Out for Delivery', 'Gateway Bandung'],
+            ['Delivered', 'Kurir Menuju Alamat Penerima'],
+        ];
+
+        foreach ($expectedCheckpoints as [$status, $location]) {
+            $this->post(route('shipments.auto-transit', $shipment))->assertRedirect();
+            $shipment->refresh();
+            $this->assertSame($status, $shipment->current_status);
+            $this->assertSame($location, $shipment->trackingLogs()->latest('id')->value('location'));
+        }
+
+        $logCount = $shipment->trackingLogs()->count();
+        $this->post(route('shipments.auto-transit', $shipment))
+            ->assertRedirect()
+            ->assertSessionHas('error', 'Semua checkpoint rute otomatis sudah selesai.');
+        $this->assertSame($logCount, $shipment->trackingLogs()->count());
     }
 
     public function test_public_rate_estimator_and_admin_status_exception_handling(): void

@@ -123,6 +123,51 @@
         box-shadow: 0 10px 24px rgba(15, 41, 66, 0.1);
     }
 </style>
+@if($trackingResult && $trackingResult['route_map'])
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <style>
+        #routeMap {
+            width: 100%;
+            height: 360px;
+            border-radius: 0.75rem;
+            background: #e2e8f0;
+            z-index: 0;
+        }
+        .route-map-icon {
+            background: transparent;
+            border: 0;
+        }
+        .route-marker {
+            display: block;
+            width: 16px;
+            height: 16px;
+            border: 3px solid #fff;
+            border-radius: 50%;
+            box-shadow: 0 1px 5px rgba(15, 41, 66, 0.5);
+        }
+        .route-marker-origin { background: #059669; }
+        .route-marker-destination { background: #dc2626; }
+        .route-marker-visited { background: #0ea5e9; }
+        .route-marker-planned { background: #64748b; }
+        .route-marker-current {
+            width: 20px;
+            height: 20px;
+            background: #f59e0b;
+            border: 3px solid #fff;
+            border-radius: 50%;
+            box-shadow: 0 0 0 rgba(245, 158, 11, 0.6);
+            animation: route-marker-pulse 1.8s infinite;
+        }
+        @keyframes route-marker-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.6); }
+            70% { box-shadow: 0 0 0 12px rgba(245, 158, 11, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+        }
+        @media (max-width: 575.98px) {
+            #routeMap { height: 300px; }
+        }
+    </style>
+@endif
 @endpush
 
 @section('content')
@@ -353,6 +398,21 @@
                 </div>
             @endif
 
+            @if($trackingResult['route_map'])
+                <div class="card p-3 p-md-4 mb-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <h5 class="fw-bold text-navy mb-0"><i class="bi bi-map-fill me-2 text-emerald"></i>Peta Rute Pengiriman</h5>
+                        <div class="d-flex flex-wrap gap-3 small text-muted">
+                            <span><i class="bi bi-circle-fill text-success me-1"></i>Asal</span>
+                            <span><i class="bi bi-circle-fill text-info me-1"></i>Hub terlewati</span>
+                            <span><i class="bi bi-circle-fill text-warning me-1"></i>Posisi paket</span>
+                            <span><i class="bi bi-circle-fill text-danger me-1"></i>Tujuan</span>
+                        </div>
+                    </div>
+                    <div id="routeMap" role="application" aria-label="Peta interaktif rute pengiriman"></div>
+                </div>
+            @endif
+
             <div class="row g-4 mt-2">
                 {{-- Vertical Timeline (Newest First) --}}
                 <div class="col-lg-7">
@@ -461,6 +521,57 @@
 @endsection
 
 @push('scripts')
+@if($trackingResult && $trackingResult['route_map'])
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const routeMapData = @json($trackingResult['route_map']);
+const routeMap = L.map('routeMap', { scrollWheelZoom: false });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(routeMap);
+
+function routeLatLng(coordinates) {
+    return [coordinates.lat, coordinates.lng];
+}
+
+function routeIcon(markerClass, size) {
+    return L.divIcon({
+        className: 'route-map-icon',
+        html: `<span class="route-marker ${markerClass}"></span>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2]
+    });
+}
+
+function addRouteMarker(coordinates, label, markerClass, size) {
+    const popup = document.createElement('span');
+    popup.textContent = label;
+    return L.marker(routeLatLng(coordinates), { icon: routeIcon(markerClass, size) })
+        .addTo(routeMap)
+        .bindPopup(popup);
+}
+
+const routeLine = routeMapData.polyline.map(routeLatLng);
+L.polyline(routeLine, { color: '#0f766e', weight: 4, opacity: 0.8 }).addTo(routeMap);
+addRouteMarker(routeMapData.origin.coordinates, `Kota Asal: ${routeMapData.origin.name}`, 'route-marker-origin', 18);
+
+routeMapData.checkpoints.forEach(checkpoint => {
+    if (!checkpoint.coordinates) return;
+    const markerClass = checkpoint.visited ? 'route-marker-visited' : 'route-marker-planned';
+    const label = `${checkpoint.location} — ${checkpoint.visited ? 'sudah dilewati' : 'rute transit'}`;
+    addRouteMarker(checkpoint.coordinates, label, markerClass, 16);
+});
+
+addRouteMarker(routeMapData.destination.coordinates, `Kota Tujuan: ${routeMapData.destination.name}`, 'route-marker-destination', 18);
+if (routeMapData.current.coordinates) {
+    addRouteMarker(routeMapData.current.coordinates, `Posisi paket: ${routeMapData.current.name}`, 'route-marker-current', 22);
+}
+
+routeMap.fitBounds(routeLine, { padding: [24, 24], maxZoom: 8 });
+setTimeout(() => routeMap.invalidateSize(), 0);
+</script>
+@endif
 <script>
 document.getElementById('compareRatesForm').addEventListener('submit', async function (e) {
     e.preventDefault();

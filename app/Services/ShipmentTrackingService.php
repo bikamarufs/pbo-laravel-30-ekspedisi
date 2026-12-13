@@ -7,6 +7,7 @@ use App\Domain\ExpressShipment;
 use App\Domain\FinalInvoiceReceipt;
 use App\Domain\PackageItem;
 use App\Domain\RegularShipment;
+use App\Domain\RoutePlanner;
 use App\Domain\Shipment;
 use App\Domain\SlaMonitor;
 use App\Domain\WaybillGenerator;
@@ -27,7 +28,8 @@ class ShipmentTrackingService
 {
     public function __construct(
         private readonly WaybillGenerator $waybillGenerator = new WaybillGenerator('TRK'),
-        private readonly SlaMonitor $slaMonitor = new SlaMonitor()
+        private readonly SlaMonitor $slaMonitor = new SlaMonitor(),
+        private readonly RoutePlanner $routePlanner = new RoutePlanner()
     ) {
     }
 
@@ -179,7 +181,14 @@ class ShipmentTrackingService
             destinationCity: (string) $shipmentData['destination_city'],
             currentStatus: 'Pending'
         );
-        $domainShipment->setDistanceKm((float) ($shipmentData['distance_km'] ?? 100));
+        $distanceKm = $this->routePlanner->isSupportedCity((string) $shipmentData['origin_city'])
+            && $this->routePlanner->isSupportedCity((string) $shipmentData['destination_city'])
+            ? $this->routePlanner->calculateHaversineDistance(
+                (string) $shipmentData['origin_city'],
+                (string) $shipmentData['destination_city']
+            )
+            : (float) ($shipmentData['distance_km'] ?? RoutePlanner::DEFAULT_DISTANCE_KM);
+        $domainShipment->setDistanceKm($distanceKm);
 
         foreach ($packagesData as $pkgInput) {
             $item = new PackageItem(
@@ -337,6 +346,57 @@ class ShipmentTrackingService
     }
 
     /**
+     * Add the next generated route checkpoint while locking the shipment against duplicate advances.
+     *
+     * @throws InvalidShipmentStatusException
+     */
+    public function advanceShipmentRoute(ShipmentModel $shipment): TrackingLog
+    {
+        return DB::transaction(function () use ($shipment): TrackingLog {
+            $lockedShipment = ShipmentModel::query()->lockForUpdate()->findOrFail($shipment->id);
+            $checkpoints = $this->routePlanner->generateTransitCheckpoints(
+                $lockedShipment->origin_city,
+                $lockedShipment->destination_city
+            );
+            $logs = $lockedShipment->trackingLogs()
+                ->reorder('scanned_at')
+                ->orderBy('id')
+                ->get();
+
+            $lastCheckpointIndex = null;
+            foreach ($logs as $log) {
+                foreach ($checkpoints as $index => $checkpoint) {
+                    if (strcasecmp(trim($log->location), $checkpoint['location']) === 0) {
+                        $lastCheckpointIndex = $index;
+                    }
+                }
+            }
+
+            if ($lastCheckpointIndex !== null) {
+                $nextCheckpointIndex = $lastCheckpointIndex + 1;
+            } else {
+                $nextCheckpointIndex = $this->findNextCheckpointIndex(
+                    $checkpoints,
+                    $lockedShipment->current_status
+                );
+            }
+
+            if (!isset($checkpoints[$nextCheckpointIndex])) {
+                throw new InvalidShipmentStatusException('Semua checkpoint rute otomatis sudah selesai.');
+            }
+
+            $checkpoint = $checkpoints[$nextCheckpointIndex];
+
+            return $this->updateShipmentStatus(
+                shipment: $lockedShipment,
+                nextStatus: $checkpoint['status'],
+                location: $checkpoint['location'],
+                notes: "Auto-transit: paket mencapai {$checkpoint['location']}."
+            );
+        });
+    }
+
+    /**
      * Menghasilkan rincian invoice resmi menggunakan FinalInvoiceReceipt (final class).
      *
      * @return array<string, mixed>
@@ -386,6 +446,7 @@ class ShipmentTrackingService
             'steps' => $steps,
             'current_step_index' => $currentIndex === false ? 0 : $currentIndex,
             'progress_percent' => $shipment->progress_percent,
+            'route_map' => $this->buildRouteMap($shipment),
         ];
     }
 
@@ -433,5 +494,121 @@ class ShipmentTrackingService
         } while (ShipmentModel::where('tracking_number', $candidate)->exists());
 
         return $candidate;
+    }
+
+    /**
+     * @param array<int, array{location: string, status: string, type: string, coordinates: array{lat: float, lng: float}|null}> $checkpoints
+     */
+    private function findNextCheckpointIndex(array $checkpoints, string $currentStatus): int
+    {
+        $nextStatus = match ($currentStatus) {
+            'Pending' => 'Picked Up',
+            'Picked Up' => 'In Transit',
+            'In Transit' => 'In Transit',
+            'Out for Delivery' => 'Delivered',
+            default => throw InvalidShipmentStatusException::invalidTransition($currentStatus, 'Delivered'),
+        };
+
+        foreach ($checkpoints as $index => $checkpoint) {
+            if ($checkpoint['status'] === $nextStatus) {
+                return $index;
+            }
+        }
+
+        throw new InvalidShipmentStatusException('Tidak ada checkpoint lanjutan untuk status pengiriman ini.');
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function buildRouteMap(ShipmentModel $shipment): ?array
+    {
+        $origin = $this->routePlanner->getCoordinates($shipment->origin_city);
+        $destination = $this->routePlanner->getCoordinates($shipment->destination_city);
+
+        if ($origin === null || $destination === null) {
+            return null;
+        }
+
+        $checkpoints = $this->routePlanner->generateTransitCheckpoints(
+            $shipment->origin_city,
+            $shipment->destination_city
+        );
+        $logs = $shipment->trackingLogs;
+        $visitedLocations = $logs->map(fn (TrackingLog $log) => strtolower(trim($log->location)))->all();
+
+        foreach ($checkpoints as &$checkpoint) {
+            $checkpoint['visited'] = in_array(
+                strtolower(trim($checkpoint['location'])),
+                $visitedLocations,
+                true
+            );
+        }
+        unset($checkpoint);
+
+        $plannedCoordinates = [$origin];
+        foreach ($checkpoints as $checkpoint) {
+            if ($checkpoint['coordinates'] !== null) {
+                $plannedCoordinates[] = $checkpoint['coordinates'];
+            }
+        }
+        $plannedCoordinates[] = $destination;
+
+        $latestLog = $logs->first();
+        $currentCoordinates = $latestLog
+            ? $this->routePlanner->getCoordinates($latestLog->location)
+            : null;
+        $currentLocation = $latestLog?->location ?? $shipment->origin_city;
+
+        if ($currentCoordinates === null) {
+            [$currentCoordinates, $currentLocation] = $this->fallbackMapPosition(
+                $shipment->current_status,
+                $origin,
+                $destination,
+                $checkpoints
+            );
+        }
+
+        return [
+            'origin' => ['name' => $shipment->origin_city, 'coordinates' => $origin],
+            'destination' => ['name' => $shipment->destination_city, 'coordinates' => $destination],
+            'checkpoints' => $checkpoints,
+            'polyline' => $plannedCoordinates,
+            'current' => ['name' => $currentLocation, 'coordinates' => $currentCoordinates],
+        ];
+    }
+
+    /**
+     * @param array{lat: float, lng: float} $origin
+     * @param array{lat: float, lng: float} $destination
+     * @param array<int, array{location: string, status: string, type: string, coordinates: array{lat: float, lng: float}|null, visited: bool}> $checkpoints
+     * @return array{0: array{lat: float, lng: float}, 1: string}
+     */
+    private function fallbackMapPosition(
+        string $status,
+        array $origin,
+        array $destination,
+        array $checkpoints
+    ): array {
+        $desiredType = match ($status) {
+            'Picked Up' => 'agent',
+            'In Transit' => 'hub',
+            'Out for Delivery' => 'gateway',
+            'Delivered' => 'courier',
+            default => null,
+        };
+
+        if ($desiredType !== null) {
+            foreach ($checkpoints as $checkpoint) {
+                if ($checkpoint['type'] === $desiredType && $checkpoint['coordinates'] !== null) {
+                    return [$checkpoint['coordinates'], $checkpoint['location']];
+                }
+            }
+        }
+
+        return [
+            $status === 'Delivered' ? $destination : $origin,
+            $status === 'Delivered' ? 'Tujuan Pengiriman' : 'Kota Asal',
+        ];
     }
 }
