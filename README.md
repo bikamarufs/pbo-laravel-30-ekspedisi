@@ -1,6 +1,6 @@
 # SwiftTrack (LogiTrack) — Sistem Pelacakan Pengiriman Barang
 
-Aplikasi web manajemen logistik dan pelacakan pengiriman barang berbasis **Laravel 12**, **PHP 8.2+**, **MySQL**, dan **Bootstrap 5** yang dirancang untuk memenuhi implementasi lengkap 14 konsep **Pemrograman Berorientasi Objek (PBO)**.
+Aplikasi web manajemen ekspedisi dan pelacakan pengiriman barang setara web ekspedisi komersial (JNE / J&T Express) berbasis **Laravel 12**, **PHP 8.2+**, **MySQL**, dan **Bootstrap 5** yang mengimplementasikan secara lengkap 14 konsep **Pemrograman Berorientasi Objek (PBO)**.
 
 ---
 
@@ -13,7 +13,7 @@ Aplikasi web manajemen logistik dan pelacakan pengiriman barang berbasis **Larav
 | **NIM / NPM** | 2025606601037 |
 | **Kelas** | PBO - A (Universitas Muhammadiyah Pringsewu / UMPRI) |
 | **Nomor Urut / Tema** | 37 (Urutan Tema 30 — Pelacakan Pengiriman Barang) |
-| **Repository GitHub** | [pbo-laravel-37-pelacakan-pengiriman-barang](https://github.com/bikamarufs/pbo-laravel-37-pelacakan-pengiriman-barang.git) |
+| **Repository Resmi** | [pbo-laravel-30-ekspedisi](https://github.com/bikamarufs/pbo-laravel-30-ekspedisi.git) |
 
 ---
 
@@ -34,17 +34,19 @@ Aplikasi web manajemen logistik dan pelacakan pengiriman barang berbasis **Larav
    - **Admin:** Statistik total pengiriman, paket dalam perjalanan, kurir aktif, total pendapatan ongkir, grafik rekap status pengiriman (Chart.js), dan panel deteksi keterlambatan SLA.
    - **User:** Riwayat pengiriman pribadi, form buat pesanan pengiriman baru, dan cek resi cepat.
 3. **CRUD Lengkap Entitas Utama**
-   - Manajemen Pengiriman & Resi (beserta Cetak Invoice Resmi).
-   - Manajemen Detail Paket (dengan kalkulasi berat volumetrik & surcharge barang pecah belah).
+   - Manajemen Pengiriman & Resi (dilengkapi **Cetak Label Resi Thermal (`Print Waybill`)** & **Cetak Invoice Resmi**).
+   - Manajemen Detail Paket (dengan kalkulasi berat volumetrik `(P × L × T) / 6000` & surcharge barang pecah belah).
    - Manajemen Kurir.
    - Manajemen Log & Update Status Pelacakan.
    - Manajemen Kendala Pengiriman (`delivery_incidents`).
 4. **Pencarian, Filter & Laporan Print-Ready**
    - Filter pengiriman berdasarkan Nomor Resi, Kota Tujuan, Jenis Layanan, dan Status (`Pending`, `Picked Up`, `In Transit`, `Out for Delivery`, `Delivered`, `Returned`).
    - Rekapitulasi laporan per periode tanggal dan per jenis layanan dengan tampilan siap cetak (`Print Ready`).
-5. **Fitur Unik Pembeda**
-   - **Public Live Waybill Tracker & Timeline Visual + Kalkulator Ongkir Otomatis:** Halaman publik tanpa login untuk melacak resi dengan progress bar tahapan pengiriman serta kalkulator perbandingan berat aktual vs berat volumetrik `(P x L x T) / 6000`.
-   - **Smart SLA & Delay Risk Detector:** Mendeteksi otomatis keterlambatan berdasarkan SLA layanan (`Express` maks 2 hari, `Reguler` maks 5 hari, `Kargo` maks 10 hari) dengan badge peringatan merah.
+5. **Fitur Unik & UI/UX Ala Ekspedisi Komersial (JNE / J&T)**
+   - **Tab 1 — Lacak Paket (Track & Trace):** Halaman publik tanpa login dengan input resi besar, progress stepper horizontal (`Pending` → `Picked Up` → `In Transit` → `Out for Delivery` → `Delivered`), dan **Timeline Vertikal** riwayat perjalanan paket terbaru di paling atas.
+   - **Tab 2 — Cek Estimasi Ongkir:** Simulasi rute, jarak, berat aktual, dan dimensi (`P × L × T`) yang memanggil `RegularShipment`, `ExpressShipment`, dan `CargoShipment` secara *polymorphic* untuk menampilkan kartu perbandingan tarif berdampingan.
+   - **Smart SLA & Delay Risk Detector:** Mendeteksi otomatis keterlambatan berdasarkan batas SLA layanan (`Express` maks 2 hari, `Reguler` maks 5 hari, `Kargo` maks 10 hari) dengan badge peringatan merah.
+   - **Cetak Label Resi Thermal (`Print Waybill`):** Stiker label siap cetak (`@media print`) dengan barcode & QR visual resi, kode layanan besar (`REG` / `EXP` / `CRG`), detail pengirim/penerima, serta label peringatan **`FRAGILE - JANGAN DIBANTING`**.
 
 ---
 
@@ -52,19 +54,19 @@ Aplikasi web manajemen logistik dan pelacakan pengiriman barang berbasis **Larav
 
 | Materi | Konsep PBO | Nama Class / Trait / Interface | Path File | Penjelasan Implementasi |
 | :---: | :--- | :--- | :--- | :--- |
-| **1–2** | Class & Object | `PackageItem`, `ShipmentOrder`, `CourierAgent`, `WaybillGenerator`, `ShippingRateCalculator`, `SlaMonitor` | `app/Domain/*.php` | Pemodelan 6 class domain bisnis di luar Model & Controller Eloquent. |
-| **3** | Property & Method | `PackageItem`, `ShipmentOrder`, `SlaMonitor` | `app/Domain/PackageItem.php`, `app/Domain/ShipmentOrder.php`, `app/Domain/SlaMonitor.php` | Method bisnis nyata: hitung berat volumetrik `(P×L×T)/6000`, validasi transisi status, evaluasi SLA. |
-| **4** | Constructor & Destructor | `ShipmentOrder`, `ShippingRateCalculator` | `app/Domain/ShipmentOrder.php`, `app/Domain/ShippingRateCalculator.php` | `__construct()` untuk inisialisasi state awal & `__destruct()` untuk pencatatan audit trail sesi objek. |
-| **5** | Encapsulation | `PackageItem`, `CourierAgent`, `ShipmentOrder`, `ShippingRateCalculator` | `app/Domain/*.php` | Visibility `private` dan `protected` pada properti sensitif (`$baseRate`, `$trackingNumber`, `$weightKg`) disertai Getter & Setter tervalidasi. |
-| **6** | Inheritance | `ShippingService` (Parent), `RegularShipping`, `ExpressShipping`, `CargoShipping` (Child) | `app/Domain/ShippingService.php`, `RegularShipping.php`, `ExpressShipping.php`, `CargoShipping.php` | Pewarisan atribut tarif dasar dan helper validasi dari `ShippingService` ke 3 jenis layanan pengiriman. |
-| **7** | Polymorphism | `RegularShipping`, `ExpressShipping`, `CargoShipping` | `app/Domain/RegularShipping.php`, `ExpressShipping.php`, `CargoShipping.php` | Override `calculateCost(float $weight, float $distance)` dan `getEstimatedDays()` dengan rumus tarif & SLA berbeda tiap layanan. |
-| **8** | Abstraction | `AbstractShipmentProcessor`, `ShippingService` | `app/Domain/AbstractShipmentProcessor.php`, `app/Domain/ShippingService.php` | Abstract class dengan `abstract public function` yang tidak dapat diinstansiasi langsung. |
-| **9** | Interface | `TrackableInterface`, `BillableInterface` | `app/Interfaces/TrackableInterface.php`, `app/Interfaces/BillableInterface.php` | Kontrak method pelacakan dan tagihan yang diimplementasikan oleh `ShipmentOrder`, `ShippingRateCalculator`, dan `FinalInvoiceReceipt`. |
+| **1–2** | Class & Object | `Shipment`, `RegularShipment`, `ExpressShipment`, `CargoShipment`, `PackageItem`, `CourierAgent`, `WaybillGenerator`, `SlaMonitor` | `app/Domain/*.php` | Pemodelan class domain bisnis di luar Model & Controller Eloquent. |
+| **3** | Property & Method | `Shipment`, `PackageItem`, `SlaMonitor` | `app/Domain/Shipment.php`, `app/Domain/PackageItem.php`, `app/Domain/SlaMonitor.php` | Method bisnis nyata: hitung berat volumetrik `(P×L×T)/6000`, validasi transisi status, evaluasi SLA. |
+| **4** | Constructor & Destructor | `Shipment`, `ShippingRateCalculator` | `app/Domain/Shipment.php`, `app/Domain/ShippingRateCalculator.php` | `__construct()` untuk inisialisasi state awal & `__destruct()` untuk pencatatan audit trail sesi objek. |
+| **5** | Encapsulation | `Shipment`, `PackageItem`, `CourierAgent`, `ShippingRateCalculator` | `app/Domain/*.php` | Visibility `private` dan `protected` pada properti sensitif (`$baseFee`, `$trackingNumber`, `$weightKg`) disertai Getter & Setter tervalidasi. |
+| **6** | Inheritance | `Shipment` (Parent), `RegularShipment`, `ExpressShipment`, `CargoShipment` (Child) | `app/Domain/Shipment.php`, `RegularShipment.php`, `ExpressShipment.php`, `CargoShipment.php` | Pewarisan atribut tarif dasar, tracking timeline, dan validasi dari `Shipment` ke 3 jenis layanan pengiriman. |
+| **7** | Polymorphism | `RegularShipment`, `ExpressShipment`, `CargoShipment` | `app/Domain/RegularShipment.php`, `ExpressShipment.php`, `CargoShipment.php` | Override `calculateCost(float $weight, float $distance)` dan `getEstimatedDays()` dengan rumus tarif, aturan minimum berat, & SLA berbeda. |
+| **8** | Abstraction | `abstract class Shipment` | `app/Domain/Shipment.php` | Abstract class dengan method abstrak (`calculateCost()`, `getEstimatedDays()`, `getServiceCode()`) yang tidak dapat diinstansiasi langsung. |
+| **9** | Interface | `TrackableInterface`, `BillableInterface` | `app/Interfaces/TrackableInterface.php`, `app/Interfaces/BillableInterface.php` | Kontrak method pelacakan dan tagihan yang diimplementasikan oleh `Shipment`, `ShippingRateCalculator`, dan `FinalInvoiceReceipt`. |
 | **10** | Static, Final, & Trait | `GeneratesResiCode`, `LogsActivity`, `FinalInvoiceReceipt`, `WaybillGenerator::formatResi()`, `ShippingRateCalculator::$taxRate` | `app/Traits/*.php`, `app/Domain/FinalInvoiceReceipt.php`, `WaybillGenerator.php`, `ShippingRateCalculator.php` | Trait pembuatan kode resi `TRK-YYYYMMDD-XXXX` & log aktivitas; static property/method; `final class` & `final function validateResiFormat()`. |
-| **11** | Exception Handling | `InvalidShipmentStatusException` | `app/Exceptions/InvalidShipmentStatusException.php` | Custom exception saat berat <= 0 atau status `Delivered`/`Returned` diubah mundur; ditangani `try-catch` di Controller. |
-| **12** | Relasi Objek & Database | `User`, `Courier`, `Shipment`, `Package`, `TrackingLog`, `DeliveryIncident` | `app/Models/*.php` | Relasi Eloquent `hasMany`, `belongsTo`, `hasOne` (6 tabel) serta method `toDomainObject()` penghubung ke class domain. |
+| **11** | Exception Handling | `InvalidShipmentStatusException` | `app/Exceptions/InvalidShipmentStatusException.php` | Custom exception saat berat `<= 0` atau status `Delivered`/`Returned` diubah mundur; ditangani `try-catch` di Controller/Service. |
+| **12** | Relasi Objek & Database | `User`, `Courier`, `Shipment`, `Package`, `TrackingLog`, `DeliveryIncident` | `app/Models/*.php` | Relasi Eloquent `hasMany`, `belongsTo`, `hasOne` (6 tabel) serta method `toDomainObject()` penghubung ke class domain (dengan alias `ShipmentModel`). |
 | **13** | MVC & Service Layer | `ShipmentTrackingService`, Controllers, `RoleMiddleware` | `app/Services/ShipmentTrackingService.php`, `app/Http/Controllers/*.php` | Pemisahan bersih: Controller hanya menangani Request/Response, orkestrasi PBO berada di Service Layer. |
-| **14** | Testing & Dokumentasi | `ShipmentPboTest` & `README.md` | `tests/Feature/ShipmentPboTest.php`, `README.md` | Pengujian otomatis PHPUnit untuk polymorphism, abstraction, final, exception, SLA, dan fitur HTTP, serta dokumentasi lengkap. |
+| **14** | Testing & Dokumentasi | `ShipmentPboTest` & `README.md` | `tests/Feature/ShipmentPboTest.php`, `README.md` | Pengujian otomatis PHPUnit untuk polymorphism, abstraction, final, exception, SLA, compare tarif, print waybill, dan dokumentasi lengkap. |
 
 ---
 
@@ -83,8 +85,8 @@ Aplikasi web manajemen logistik dan pelacakan pengiriman barang berbasis **Larav
 
 1. **Clone repository**
    ```bash
-   git clone https://github.com/bikamarufs/pbo-laravel-37-pelacakan-pengiriman-barang.git
-   cd pbo-laravel-37-pelacakan-pengiriman-barang
+   git clone https://github.com/bikamarufs/pbo-laravel-30-ekspedisi.git
+   cd pbo-laravel-30-ekspedisi
    ```
 2. **Install dependensi Composer**
    ```bash
@@ -134,9 +136,9 @@ Contoh nomor resi demo untuk diuji pada **Public Live Waybill Tracker**:
 
 > _Placeholder: Tambahkan tangkapan layar halaman utama aplikasi setelah dijalankan._
 
-1. **Public Live Waybill Tracker & Kalkulator Ongkir** — `[Screenshot Placeholder: docs/screenshots/public-tracker.png]`
+1. **Public Live Waybill Tracker (Tab Track & Trace + Tab Cek Ongkir)** — `[Screenshot Placeholder: docs/screenshots/public-tracker.png]`
 2. **Dashboard Admin & Smart SLA Delay Risk Detector** — `[Screenshot Placeholder: docs/screenshots/admin-dashboard.png]`
-3. **Detail Pengiriman & Cetak Invoice Resmi** — `[Screenshot Placeholder: docs/screenshots/shipment-detail.png]`
+3. **Cetak Label Resi Thermal (Print Waybill)** — `[Screenshot Placeholder: docs/screenshots/print-waybill.png]`
 4. **Laporan Rekapitulasi Pengiriman (Print Ready)** — `[Screenshot Placeholder: docs/screenshots/reports.png]`
 
 ---
