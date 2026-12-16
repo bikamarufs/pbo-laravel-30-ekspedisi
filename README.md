@@ -1,6 +1,6 @@
 # SwiftTrack (LogiTrack) — Sistem Pelacakan Pengiriman Barang
 
-Aplikasi web manajemen ekspedisi dan pelacakan pengiriman barang setara web ekspedisi komersial (JNE / J&T Express) berbasis **Laravel 12**, **PHP 8.2+**, **MySQL**, dan **Bootstrap 5** yang mengimplementasikan secara lengkap 14 konsep **Pemrograman Berorientasi Objek (PBO)**.
+Aplikasi web manajemen ekspedisi dan pelacakan pengiriman barang setara web ekspedisi komersial  berbasis **Laravel 12**, **PHP 8.2+**, **MySQL**, dan **Bootstrap 5** yang mengimplementasikan secara lengkap 14 konsep **Pemrograman Berorientasi Objek (PBO)**.
 
 ---
 
