@@ -4,6 +4,15 @@
 @section('page-title', 'Dashboard Operasional Admin')
 
 @section('content')
+<div class="d-flex justify-content-end mb-3">
+    <form method="POST" action="{{ route('logout') }}">
+        @csrf
+        <button type="submit" class="btn btn-outline-danger">
+            <i class="bi bi-box-arrow-right me-1"></i> Keluar
+        </button>
+    </form>
+</div>
+
 <div class="row g-3 mb-4">
     <div class="col-sm-6 col-xl-3">
         <div class="card p-3 h-100 border-start border-4 border-primary">
